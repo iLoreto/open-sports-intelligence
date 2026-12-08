@@ -3,7 +3,8 @@ import { Component, ElementRef, ViewChild, signal } from '@angular/core';
 
 type Summary={sample:number;wins:number;draws:number;losses:number;averageScored:number|null;averageAllowed:number|null};
 type Team={name:string;venue?:string|null;standing:{rank:number|null;group:string|null;record:string|null}|null;recent:{date:string;opponent:string;scored:number;allowed:number;result:string;venue?:string|null}[];injuries:{player:string;status:string|null;detail:string|null;updatedAt:string|null}[]|null;last5:Summary;last10:Summary;selected?:Summary;recentHome:Summary;recentAway:Summary};
-type Report={requestedSample?:number;source:string;fetchedAt:string;eventDate:string|null;coverage:string;historyPartial:boolean;teams:Team[];headToHead:{sample:number;leftWins:number;rightWins:number;draws:number;meetings:{date:string;scores:number[];venues?:string[]}[]};charts:{id:string;title:string;unit:string;categories:string[];series:{label:string;values:(number|null)[]}[]}[];missing:string[];notes:string[]};
+type Assessment={version:string;status:'lean'|'even'|'insufficient';favorite:string|null;strength:'clear'|'slight'|null;probability:null;signals:{label:string;left:number;right:number;unit:string;weight:number}[];reasons:string[];risks:string[]};
+type Report={assessment?:Assessment;requestedSample?:number;source:string;fetchedAt:string;eventDate:string|null;coverage:string;historyPartial:boolean;teams:Team[];headToHead:{sample:number;leftWins:number;rightWins:number;draws:number;meetings:{date:string;scores:number[];venues?:string[]}[]};charts:{id:string;title:string;unit:string;categories:string[];series:{label:string;values:(number|null)[]}[]}[];missing:string[];notes:string[]};
 
 @Component({
  selector:'osi-deep-dive',standalone:true,imports:[CommonModule],
@@ -36,13 +37,28 @@ type Report={requestedSample?:number;source:string;fetchedAt:string;eventDate:st
    </section>
    <section class="panel"><h3>Head-to-head · {{report.headToHead.sample}} meetings</h3><p *ngIf="report.historyPartial">Historical coverage may be incomplete.</p><div *ngFor="let m of report.headToHead.meetings" class="line"><span>{{m.date | date:'MMM d, y'}}</span><strong>{{report.teams[0].name}} {{m.scores[0]}}–{{m.scores[1]}} {{report.teams[1].name}}</strong></div></section>
    <section class="panel"><h3>Coverage and sources</h3><p *ngFor="let note of report.notes">{{note}}</p><h4>Not yet available</h4><ul><li *ngFor="let item of report.missing">{{item}}</li></ul></section>
-   <section class="panel"><h3>Most Likely Winners</h3><p>No verified forecast is available. The independent probability model has not been validated for this report.</p><p class="meta">Sports outcomes only; no market prices used.</p></section>
+   <section class="panel forecast"><h3>Most Likely Winners</h3>
+    <ng-container *ngIf="report.assessment as a; else pendingAssessment">
+     <div *ngIf="a.status==='lean'" class="forecast-pick"><span class="meta">STATISTICAL LEAN · {{a.strength==='clear'?'Clear historical edge':'Slight historical edge'}}</span><h2>{{a.favorite}}</h2></div>
+     <h4 *ngIf="a.status==='even'">No clear favorite · closely matched</h4>
+     <h4 *ngIf="a.status==='insufficient'">Insufficient completed-game evidence</h4>
+     <p *ngFor="let reason of a.reasons">{{reason}}</p>
+     <h4 *ngIf="a.signals.length">Evidence comparison</h4>
+     <div *ngFor="let signal of a.signals" class="category"><strong>{{signal.label}}</strong>
+       <div class="line"><span>{{report.teams[0].name}}</span><strong>{{signal.left | percent:'1.0-1'}}</strong></div>
+       <div class="line"><span>{{report.teams[1].name}}</span><strong>{{signal.right | percent:'1.0-1'}}</strong></div>
+     </div>
+     <h4>Upset risks and limitations</h4><p *ngFor="let risk of a.risks">{{risk}}</p>
+     <p class="meta">Historical assessment {{a.version}} · not a calibrated win probability.</p>
+    </ng-container>
+    <ng-template #pendingAssessment><p>Historical assessment missing from this response. Refresh the report.</p></ng-template>
+    <p class="meta">Sports outcomes only; no market prices used.</p></section>
   </ng-container>
  </dialog>`,
  styles:[`
  dialog{box-sizing:border-box;width:min(1080px,calc(100% - 24px));max-height:92vh;overflow:auto;padding:20px 24px;background:#111d2d;color:#e7edf7;border:1px solid #354359;border-radius:16px;font:15px/1.5 system-ui,sans-serif}
  dialog::backdrop{background:#050b14c9}header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:16px}header button{font:inherit;border:1px solid #354359;border-radius:8px;padding:7px 12px;background:#18263a;color:inherit;cursor:pointer}
- h2,h3,h4,p{margin:0}h2{font-size:clamp(19px,3vw,27px)}h3{font-size:17px}h4{margin-top:14px}p{margin:5px 0;color:#b7c6d8}.meta{font-size:12px}.teams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.panel{padding:14px;border:1px solid #29394e;background:#172538;border-radius:10px;margin-top:12px}.form{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0}.form span{padding:2px 6px;background:#526276;border-radius:4px}.form .win{background:#17683e}.form .loss{background:#a32d38}.line{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 0;border-top:1px solid #29394e}.line span{color:#b7c6d8}.category{margin:12px 0}.bar-row{display:grid;grid-template-columns:minmax(76px,120px) 1fr 52px;align-items:center;gap:8px;margin:6px 0;font-size:13px}.track{height:14px;background:#26394c;border-radius:4px;overflow:hidden}.bar{height:100%;background:#4d95ea;border-radius:4px}.bar.alt{background:#e5a13d}.bar.third{background:#b47ebd}.bar-row strong{text-align:right;font-variant-numeric:tabular-nums}@media(max-width:620px){dialog{padding:14px}.teams{grid-template-columns:1fr}.bar-row{grid-template-columns:86px 1fr 40px}}
+  .forecast-pick{padding:12px 0;color:#8de1af}.forecast-pick h2{margin-top:4px}.forecast-pick .meta{color:#b7c6d8}h2,h3,h4,p{margin:0}h2{font-size:clamp(19px,3vw,27px)}h3{font-size:17px}h4{margin-top:14px}p{margin:5px 0;color:#b7c6d8}.meta{font-size:12px}.teams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.panel{padding:14px;border:1px solid #29394e;background:#172538;border-radius:10px;margin-top:12px}.form{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0}.form span{padding:2px 6px;background:#526276;border-radius:4px}.form .win{background:#17683e}.form .loss{background:#a32d38}.line{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 0;border-top:1px solid #29394e}.line span{color:#b7c6d8}.category{margin:12px 0}.bar-row{display:grid;grid-template-columns:minmax(76px,120px) 1fr 52px;align-items:center;gap:8px;margin:6px 0;font-size:13px}.track{height:14px;background:#26394c;border-radius:4px;overflow:hidden}.bar{height:100%;background:#4d95ea;border-radius:4px}.bar.alt{background:#e5a13d}.bar.third{background:#b47ebd}.bar-row strong{text-align:right;font-variant-numeric:tabular-nums}@media(max-width:620px){dialog{padding:14px}.teams{grid-template-columns:1fr}.bar-row{grid-template-columns:86px 1fr 40px}}
  `]
 })
 export class DeepDiveComponent{
