@@ -464,4 +464,9 @@ test('premium team deep dive uses ESPN schedules, charts, and ten-game samples',
   assert.equal(data.headToHead.bothScored,10);assert.equal(data.charts.length,3);assert.equal(data.coverage,'partial');
   assert.ok(data.missing.includes('independent probability model'));
   assert.ok(calls.some(url=>url.includes('/soccer/uefa.champions/')));
+  const anonymous=new Request('https://example.test/api/games/deep-dive?league=champions&game=123');
+  const free=await worker.fetch(anonymous,{ASSETS:assets,DEEP_DIVE_ACCESS:'free'});
+  assert.equal(free.status,200);
+  assert.equal((await free.json() as any).teams[0].last10.sample,10);
+  assert.equal((await worker.fetch(anonymous,{ASSETS:assets,DEEP_DIVE_ACCESS:'paid'})).status,503);
 });
