@@ -1,9 +1,19 @@
 const {test,expect}=require('@playwright/test');
 const base='http://127.0.0.1:4179/';
+test.beforeEach(async({page})=>{
+ await page.route('https://fonts.googleapis.com/**',r=>r.abort());
+ await page.route('https://fonts.gstatic.com/**',r=>r.abort());
+ await page.route('**/api/nba/teams',r=>r.fulfill({json:{teams:[{id:2,full_name:'Boston Celtics'},{id:10,full_name:'Golden State Warriors'}]}}));
+});
+async function openApp(page){
+ const response=await page.goto(base,{waitUntil:'domcontentloaded'});
+ expect(response?.status(),'E2E server must serve the built Angular index').toBe(200);
+ await expect(page.getByRole('heading',{name:'Sports Research Workbench'})).toBeVisible();
+}
 const scan={source:'Fixture',scannedAt:'2026-12-08T20:00:00Z',partialCoverage:false,note:'Test fixture',pagesScanned:1,sportsEvents:1,scheduledGames:1,markets:[{eventTicker:'KXNBAGAME-FIXTURE',espnGameId:'123',ticker:'KXNBAGAME-FIXTURE-A',event:'Alpha vs Beta',title:'Alpha wins',side:'YES',askCents:60,yesAsk:'0.60',yesBid:null,noAsk:null,last:null,volume24h:null}]};
 async function openScanner(page){
  await page.route('**/api/markets/scan?**',r=>r.fulfill({json:scan}));
- await page.goto(base);await page.getByRole('button',{name:'Market Scanner',exact:true}).click();await page.getByRole('button',{name:/Scan now/}).click();
+ await openApp(page);await page.getByRole('button',{name:'Market Scanner',exact:true}).click();await page.getByRole('button',{name:/Scan now/}).click();
  await expect(page.getByRole('button',{name:'Analyze Alpha vs Beta'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Deep Dive Alpha vs Beta'})).toBeVisible();
 }
@@ -29,7 +39,6 @@ test('free public report renders comparative charts and honest final forecast se
 });
 
 test('Research tab runs the shared free Deep Dive for two selected teams and sample',async({page})=>{
- await page.route('**/api/nba/teams',r=>r.fulfill({json:{teams:[{id:2,full_name:'Boston Celtics'},{id:10,full_name:'Golden State Warriors'}]}}));
  const summary={sample:20,wins:12,draws:0,losses:8,averageScored:110,averageAllowed:100};
  const team=name=>({name,standing:null,recent:[],injuries:[],last5:{...summary,sample:5,wins:3,losses:2},last10:{...summary,sample:10,wins:6,losses:4},selected:summary,recentHome:summary,recentAway:{...summary,sample:0,wins:0}});
  let requests=0;
@@ -38,7 +47,7 @@ test('Research tab runs the shared free Deep Dive for two selected teams and sam
   expect(q.get('league')).toBe('nba');expect(q.get('left')).toBe('2');expect(q.get('right')).toBe('10');expect(q.get('sample')).toBe('20');
   return r.fulfill({json:{source:'ESPN',requestedSample:20,fetchedAt:'2026-12-08T20:00:00Z',eventDate:null,coverage:'partial',historyPartial:false,teams:[team('Boston Celtics'),team('Golden State Warriors')],headToHead:{sample:0,leftWins:0,rightWins:0,draws:0,meetings:[]},charts:[{id:'scoring',title:'Recent scoring per game',unit:'points',categories:['Boston Celtics','Golden State Warriors'],series:[{label:'Scored',values:[110,110]}]}],missing:['independent probability model'],notes:['Historical comparison']}});
  });
- await page.goto(base);
+ await openApp(page);
  await page.getByLabel('Team A',{exact:true}).selectOption('2');
  await page.getByLabel('Team B',{exact:true}).selectOption('10');
  await page.getByLabel('Completed games to compare').selectOption('20');
