@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, computed, signal } from '@angular/core';
 import { BUILD_ID } from './build-info';
 import { MatchupAnalysisComponent } from './matchup-analysis.component';
+import { DeepDiveComponent } from './deep-dive.component';
 type ScanLeague = 'nba' | 'nfl' | 'nhl' | 'mlb' | 'wnba' | 'ncaaf' | 'ncaam' | 'ncaav';
 type Sport = ScanLeague | 'tennis-men' | 'tennis-women';
 interface LeagueOption { id: Sport; label: string; women?: boolean }
@@ -23,7 +24,7 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
 };
 
 @Component({
-  selector: 'osi-root', standalone: true, imports: [CommonModule, MatchupAnalysisComponent],
+  selector: 'osi-root', standalone: true, imports: [CommonModule, MatchupAnalysisComponent, DeepDiveComponent],
   template: `
   <main class="workbench">
     <header><div class="eyebrow">OPEN SPORTS INTELLIGENCE</div><h1>Sports Research Workbench</h1></header>
@@ -106,6 +107,8 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
                 <strong><span *ngIf="group.lead.gameStatus === 'live'" class="live-indicator" aria-label="Live game">LIVE</span>{{ group.lead.event }}</strong>
                 <button *ngIf="group.lead.espnGameId as gameId" class="analyze" type="button"
                   [attr.aria-label]="'Analyze ' + group.lead.event" (click)="matchupAnalysis.open(scanLeague(), gameId, group.lead.event)">Analyze</button>
+                <button *ngIf="group.lead.espnGameId as gameId" class="analyze deep-dive" type="button"
+                  [attr.aria-label]="'Deep Dive ' + group.lead.event" (click)="deepDive.open(scanLeague(), gameId, group.lead.event)">Deep Dive</button>
               </div>
               <span class="market-percentage" [attr.aria-label]="'Ask price ' + group.askCents + ' cents'">{{ group.askCents }}¢</span>
             </div>
@@ -122,6 +125,7 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
       </ng-container>
     </section>
     <osi-matchup-analysis #matchupAnalysis></osi-matchup-analysis>
+    <osi-deep-dive #deepDive></osi-deep-dive>
     <footer class="build-footer" aria-label="Application build version">Build {{ buildId }}</footer>
   </main>`,
   styles: [`
@@ -164,7 +168,7 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
     .market-offer{display:block;padding:10px 12px;background:#111d2d;border:1px solid #354359;border-radius:8px;color:inherit;text-decoration:none;overflow-wrap:anywhere}
     .market-offer:hover,.market-offer:focus-visible{border-color:#69d8d0;background:#20354a;outline-offset:2px}
     .market-offer .meta{display:block;margin-top:4px;color:#a9b7cc}
-    .market-matchup{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.market-matchup .analyze{padding:5px 10px;font-size:13px;border-color:#45757f}
+    .market-matchup{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.market-matchup .analyze{padding:5px 10px;font-size:13px;border-color:#45757f}.market-matchup .deep-dive{background:#2454a4;color:#fff;border-color:#4d95ea}
     .market-result-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.market-percentage{font-size:clamp(24px,3vw,34px);line-height:1;font-weight:800;font-variant-numeric:tabular-nums;color:#85e6dc;white-space:nowrap}
     .stats p{font-size:14px;border-bottom:1px solid #29394e;padding-bottom:6px}@media(max-width:650px){.columns{grid-template-columns:1fr}}
   `]
