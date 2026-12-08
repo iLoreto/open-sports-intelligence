@@ -42,14 +42,17 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
     <ng-container *ngIf="tab() === 'research'">
     <section class="panel" *ngIf="!isTennis()">
       <div class="eyebrow">{{ sport() === 'ncaav' ? 'COLLEGE VOLLEYBALL' : sport().toUpperCase() }} / TEAM COMPARISON</div><h2>Team vs team</h2>
-      <p>Select two teams and a historical sample. The comparison calculates completed-game win/loss and scoring averages.</p>
+      <p>Select two teams and a historical sample to run a free Deep Dive with historical comparisons, injuries and charts.</p>
       <div class="columns">
         <label>Team A<select [value]="left()" (change)="left.set($any($event.target).value)"><option [value]="0">Select team</option><option *ngFor="let team of teams()" [value]="team.id">{{ team.full_name }}</option></select></label>
         <label>Team B<select [value]="right()" (change)="right.set($any($event.target).value)"><option [value]="0">Select team</option><option *ngFor="let team of teams()" [value]="team.id">{{ team.full_name }}</option></select></label>
       </div>
       <label>Completed games to compare<select [value]="sample()" (change)="sample.set(+$any($event.target).value)"><option [value]="5">Last 5</option><option [value]="10">Last 10</option><option [value]="20">Last 20</option></select></label>
-      <button class="run" [disabled]="loading() || !left() || !right() || left() === right()" (click)="run()">{{ loading() ? 'Loading…' : 'Run comparison →' }}</button>
-      <p *ngIf="teamLoading()" class="hint">Loading {{ sport().toUpperCase() }} teams…</p><p class="hint">Historical results from ESPN; NHL also includes season-to-date five-on-five xG from MoneyPuck. Injury, goalie, and market information are not included.</p>
+      <div class="sports research-actions">
+        <button class="run" [disabled]="loading() || !left() || !right() || left() === right()" (click)="deepDive.openComparison(scanLeague(), left()+'', right()+'', sample(), teamName(left())+' vs '+teamName(right()))">Run Deep Dive →</button>
+        <button type="button" [disabled]="loading() || !left() || !right() || left() === right()" (click)="run()">{{ loading() ? 'Loading…' : 'Basic comparison' }}</button>
+      </div>
+      <p *ngIf="teamLoading()" class="hint">Loading {{ sport().toUpperCase() }} teams…</p><p class="hint">Deep Dive uses verified ESPN history and available injury data. Basic comparison retains the existing NHL MoneyPuck xG panel. No market prices enter the Deep Dive.</p>
     </section>
     <section class="panel" *ngIf="isTennis()">
       <h2>{{ tennisLabel() }} research</h2>
@@ -57,7 +60,7 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
     </section>
     <section class="panel" *ngIf="!isTennis()" aria-live="polite"><h2>Results</h2>
       <p *ngIf="error()" class="error">{{ error() }}</p><p *ngIf="loading()">Retrieving provider data…</p>
-      <p *ngIf="!loading() && !comparison() && !error()" class="hint">Choose two teams and run a comparison.</p>
+      <p *ngIf="!loading() && !comparison() && !error()" class="hint">Choose two teams and run Deep Dive, or use Basic comparison for the original results.</p>
       <ng-container *ngIf="comparison() as c"><p class="meta">{{ c.source }} · {{ c.fetchedAt | date:'medium' }} · Last {{ c.sample }} games requested</p>
         <div class="columns">
           <div class="stats"><h3>{{ teamName(left()) }}</h3><p>{{ c.left.wins }}W–{{ c.left.losses }}L<span *ngIf="c.left.ties">–{{ c.left.ties }}T</span> ({{ c.left.games }} games)</p><p>{{ c.metricProfile?.unit || 'Points' }} scored: {{ c.left.pointsFor ?? '—' }} / game</p><p>{{ c.metricProfile?.unit || 'Points' }} allowed: {{ c.left.pointsAgainst ?? '—' }} / game</p><p *ngFor="let g of c.left.recent">{{ g.date | date:'shortDate' }} · {{ g.scored }}–{{ g.allowed }} · {{ g.win ? 'W' : 'L' }}</p></div>
