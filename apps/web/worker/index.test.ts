@@ -1,3 +1,4 @@
+import { assessMatchup } from './deep-dive-forecast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from './index.ts';
@@ -461,6 +462,7 @@ test('premium team deep dive uses ESPN schedules, charts, and ten-game samples',
   const data=await response.json() as any;
   assert.equal(data.requestedSample,10);assert.equal(data.teams[0].last5.wins,5);assert.equal(data.teams[0].last10.wins,10);
   assert.equal(data.teams[0].recentHome.sample,10);assert.equal(data.teams[1].recentAway.sample,10);
+  assert.equal(data.assessment.favorite,'Alpha');assert.equal(data.assessment.probability,null);
   assert.equal(data.headToHead.bothScored,10);assert.equal(data.charts.length,3);assert.equal(data.coverage,'partial');
   assert.ok(data.missing.includes('independent probability model'));
   assert.ok(calls.some(url=>url.includes('/soccer/uefa.champions/')));
@@ -489,6 +491,7 @@ test('free Research Deep Dive resolves NBA app IDs to real ESPN teams without an
  const response=await worker.fetch(req(20),env);assert.equal(response.status,200);
  const report=await response.json() as any;
  assert.equal(report.eventId,null);assert.equal(report.eventDate,null);assert.equal(report.requestedSample,20);
+ assert.equal(report.assessment.favorite,'Celtics');assert.equal(report.assessment.status,'lean');
  assert.equal(report.teams[1].id,'9');assert.equal(report.teams[0].selected.sample,20);assert.equal(report.teams[0].last10.sample,10);
  assert.equal(report.teams[0].last5.sample,5);assert.equal(report.teams[0].recentHome.sample,20);
  assert.equal(report.charts[1].series[0].values[0],20);assert.ok(!calls.some(u=>u.includes('/summary?')));
@@ -507,4 +510,20 @@ test('Deep Dive accepts numeric IDs and rejects malformed IDs before upstream ca
  for(const id of ['1','123','401812345','999999999999'])assert.equal((await check(id)).status,503);
  for(const id of ['','0','001','123abc','1\\ddd','1234567890123','../123','-1'])assert.equal((await check(id)).status,400);
  assert.equal(upstream.mock.callCount(),0);
+});
+
+test('historical favorite uses verified evidence and is symmetric when teams are swapped',()=>{
+ const stats=(sample:number,wins:number,scored:number,allowed:number)=>({sample,wins,draws:0,losses:sample-wins,averageScored:scored,averageAllowed:allowed});
+ const team=(id:string,name:string,wins:number,scored:number,allowed:number)=>({id,name,last10:stats(10,wins,scored,allowed),last5:stats(5,Math.round(wins/2),scored,allowed),recentHome:stats(5,3,scored,allowed),recentAway:stats(5,2,scored,allowed)});
+ const a=team('1','Alpha',8,112,98),b=team('2','Beta',3,99,110);
+ const opts={soccer:false,historyPartial:false,eventId:null};
+ const h={sample:4,leftWins:3,rightWins:1,draws:0};
+ const report=assessMatchup([a,b],h,opts);
+ assert.equal(report.favorite,'Alpha');assert.equal(report.strength,'clear');assert.equal(report.probability,null);
+ assert.equal(assessMatchup([b,a],{...h,leftWins:1,rightWins:3},opts).favorite,'Alpha');
+ assert.equal(assessMatchup([a,{...a,id:'3',name:'Gamma'}],{sample:0,leftWins:0,rightWins:0,draws:0},opts).status,'even');
+ assert.equal(assessMatchup([a,{...b,last5:stats(3,2,99,110)}],h,opts).status,'insufficient');
+ assert.equal(assessMatchup([a,b],h,{...opts,historyPartial:true}).strength,'slight');
+ assert.ok(assessMatchup([a,b],h,{...opts,soccer:true}).risks.some(r=>r.includes('draw is possible')));
+ assert.ok(assessMatchup([a,b],{...h,leftWins:0,rightWins:4},opts).risks.some(r=>r.includes('Beta leads on head-to-head')));
 });
