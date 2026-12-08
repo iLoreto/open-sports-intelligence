@@ -470,3 +470,32 @@ test('premium team deep dive uses ESPN schedules, charts, and ten-game samples',
   assert.equal((await free.json() as any).teams[0].last10.sample,10);
   assert.equal((await worker.fetch(anonymous,{ASSETS:assets,DEEP_DIVE_ACCESS:'paid'})).status,503);
 });
+
+test('free Research Deep Dive resolves NBA app IDs to real ESPN teams without an event',async t=>{
+ const calls:string[]=[];
+ const competitors=[{team:{id:'2',displayName:'Celtics'},homeAway:'home',score:'110'},{team:{id:'9',displayName:'Warriors'},homeAway:'away',score:'100'}];
+ const events=Array.from({length:20},(_,i)=>({id:String(2000+i),date:new Date(Date.now()-(i+1)*86400000).toISOString(),status:{type:{completed:true}},competitions:[{competitors}]}));
+ t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL)=>{
+  const url=String(input);calls.push(url);
+  if(url.endsWith('/teams/bos'))return Response.json({team:{id:'2',displayName:'Celtics'}});
+  if(url.endsWith('/teams/gs'))return Response.json({team:{id:'9',displayName:'Warriors'}});
+  if(/\/teams\/(2|9)\/schedule\?season=/.test(url))return Response.json({events});
+  if(url.includes('/standings'))return Response.json({});
+  if(url.includes('/injuries'))return Response.json({injuries:[]});
+  throw Error('Unexpected provider URL: '+url);
+ });
+ const req=(sample:number,left='2',right='10')=>new Request('https://example.test/api/teams/deep-dive?league=nba&left='+left+'&right='+right+'&sample='+sample);
+ const env={ASSETS:assets,DEEP_DIVE_ACCESS:'free'};
+ const response=await worker.fetch(req(20),env);assert.equal(response.status,200);
+ const report=await response.json() as any;
+ assert.equal(report.eventId,null);assert.equal(report.eventDate,null);assert.equal(report.requestedSample,20);
+ assert.equal(report.teams[1].id,'9');assert.equal(report.teams[0].selected.sample,20);assert.equal(report.teams[0].last10.sample,10);
+ assert.equal(report.teams[0].last5.sample,5);assert.equal(report.teams[0].recentHome.sample,20);
+ assert.equal(report.charts[1].series[0].values[0],20);assert.ok(!calls.some(u=>u.includes('/summary?')));
+ const short=await worker.fetch(req(5),env);assert.equal(short.status,200);
+ const small=await short.json() as any;assert.equal(small.teams[0].recent.length,5);assert.equal(small.teams[0].last10.sample,10);
+ assert.equal((await worker.fetch(req(7),env)).status,400);
+ assert.equal((await worker.fetch(req(10,'2','2'),env)).status,400);
+ assert.equal((await worker.fetch(req(10,'31','10'),env)).status,400);
+ assert.equal((await worker.fetch(req(10),{ASSETS:assets,DEEP_DIVE_ACCESS:'paid'})).status,503);
+});
