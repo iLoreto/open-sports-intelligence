@@ -9,9 +9,9 @@ type Report={source:string;fetchedAt:string;eventDate:string|null;coverage:strin
  selector:'osi-deep-dive',standalone:true,imports:[CommonModule],
  template:`
  <dialog #dialog aria-labelledby="deep-dive-title" (close)="onClose()">
-  <header><div><p class="meta">SPORTS RADAR · PREMIUM RESEARCH</p><h2 id="deep-dive-title">{{title()}}</h2><p>Deep Dive</p></div><button type="button" (click)="dialog.close()">Close</button></header>
+  <header><div><p class="meta">SPORTS RADAR · DEEP DIVE</p><h2 id="deep-dive-title">{{title()}}</h2><p>Deep Dive</p></div><button type="button" (click)="dialog.close()">Close</button></header>
   <p *ngIf="loading()" role="status">Loading verified sports data…</p>
-  <section *ngIf="error()" role="alert" class="panel"><h3>{{accessTitle()}}</h3><p>{{error()}}</p><p>Basic Analyze remains available for free. No charge has been made.</p></section>
+  <section *ngIf="error()" role="alert" class="panel"><h3>{{accessTitle()}}</h3><p>{{error()}}</p><p>Basic Analyze remains available for free.</p></section>
   <ng-container *ngIf="data() as report">
    <p class="meta">Source: {{report.source}} · Retrieved {{report.fetchedAt | date:'medium'}} · Coverage: {{report.coverage}}</p>
    <p *ngIf="report.eventDate">Event: {{report.eventDate | date:'medium'}} (local time)</p>
