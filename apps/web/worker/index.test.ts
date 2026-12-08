@@ -433,3 +433,35 @@ test('MCP reports upstream failure instead of inventing scores', async t => {
   assert.equal(payload.isError, true);
   assert.match(payload.content[0].text, /ESPN HTTP 503/);
 });
+
+
+test('premium deep-dive endpoint fails closed without verified entitlement', async t => {
+  const upstream=t.mock.method(globalThis,'fetch',async()=>{throw Error('Unexpected upstream request');});
+  const req=new Request('https://example.test/api/games/deep-dive?league=nba&game=123',{headers:{Cookie:'session=test'}});
+  assert.equal((await worker.fetch(req,{ASSETS:assets})).status,503);
+  assert.equal((await worker.fetch(req,{ASSETS:assets,DEEP_DIVE_ENTITLEMENTS:{fetch:async()=>Response.json({allowed:false})}})).status,403);
+  assert.equal(upstream.mock.callCount(),0);
+});
+test('premium team deep dive uses ESPN schedules, charts, and ten-game samples', async t => {
+  const competitors=[{team:{id:'1',displayName:'Alpha'},homeAway:'home',score:'3'},{team:{id:'2',displayName:'Beta'},homeAway:'away',score:'1'}];
+  const events=Array.from({length:12},(_,i)=>({id:String(1000+i),date:new Date(Date.now()-(i+1)*86400000).toISOString(),
+    status:{type:{completed:true}},competitions:[{competitors}]}));
+  const calls:string[]=[];
+  t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL)=>{
+    const url=String(input);calls.push(url);
+    assert.match(url,/^https:\/\/site\.api\.espn\.com\//);
+    if(url.includes('/summary?'))return Response.json({header:{season:{year:2026},competitions:[{date:new Date(Date.now()+86400000).toISOString(),competitors}]},injuries:[]});
+    if(url.includes('/schedule'))return Response.json({events});
+    if(url.includes('/standings'))return Response.json({});
+    throw Error('Unexpected endpoint');
+  });
+  const req=new Request('https://example.test/api/games/deep-dive?league=champions&game=123',{headers:{Cookie:'session=test'}});
+  const response=await worker.fetch(req,{ASSETS:assets,DEEP_DIVE_ENTITLEMENTS:{fetch:async()=>Response.json({allowed:true})}});
+  assert.equal(response.status,200);
+  const data=await response.json() as any;
+  assert.equal(data.requestedSample,10);assert.equal(data.teams[0].last5.wins,5);assert.equal(data.teams[0].last10.wins,10);
+  assert.equal(data.teams[0].recentHome.sample,10);assert.equal(data.teams[1].recentAway.sample,10);
+  assert.equal(data.headToHead.bothScored,10);assert.equal(data.charts.length,3);assert.equal(data.coverage,'partial');
+  assert.ok(data.missing.includes('independent probability model'));
+  assert.ok(calls.some(url=>url.includes('/soccer/uefa.champions/')));
+});
