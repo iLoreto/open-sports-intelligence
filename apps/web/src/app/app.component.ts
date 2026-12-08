@@ -44,13 +44,13 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
       <div class="eyebrow">{{ sport() === 'ncaav' ? 'COLLEGE VOLLEYBALL' : sport().toUpperCase() }} / TEAM COMPARISON</div><h2>Team vs team</h2>
       <p>Select two teams and a historical sample to run a free Deep Dive with historical comparisons, injuries and charts.</p>
       <div class="columns">
-        <label>Team A<select [value]="left()" (change)="left.set($any($event.target).value)"><option [value]="0">Select team</option><option *ngFor="let team of teams()" [value]="team.id">{{ team.full_name }}</option></select></label>
-        <label>Team B<select [value]="right()" (change)="right.set($any($event.target).value)"><option [value]="0">Select team</option><option *ngFor="let team of teams()" [value]="team.id">{{ team.full_name }}</option></select></label>
+        <label>Team A<select id="research-team-a" aria-label="Team A" [value]="left()" (change)="left.set($any($event.target).value)"><option [value]="0">Select team</option><option *ngFor="let team of teams()" [value]="team.id">{{ team.full_name }}</option></select></label>
+        <label>Team B<select id="research-team-b" aria-label="Team B" [value]="right()" (change)="right.set($any($event.target).value)"><option [value]="0">Select team</option><option *ngFor="let team of teams()" [value]="team.id">{{ team.full_name }}</option></select></label>
       </div>
-      <label>Completed games to compare<select [value]="sample()" (change)="sample.set(+$any($event.target).value)"><option [value]="5">Last 5</option><option [value]="10">Last 10</option><option [value]="20">Last 20</option></select></label>
+      <label>Completed games to compare<select id="research-sample" aria-label="Completed games to compare" [value]="sample()" (change)="sample.set(+$any($event.target).value)"><option [value]="5">Last 5</option><option [value]="10">Last 10</option><option [value]="20">Last 20</option></select></label>
       <div class="sports research-actions">
-        <button class="run" [disabled]="loading() || !left() || !right() || left() === right()" (click)="deepDive.openComparison(scanLeague(), left()+'', right()+'', sample(), teamName(left())+' vs '+teamName(right()))">Run Deep Dive →</button>
-        <button type="button" [disabled]="loading() || !left() || !right() || left() === right()" (click)="run()">{{ loading() ? 'Loading…' : 'Basic comparison' }}</button>
+        <button class="run" [disabled]="loading() || left() == 0 || right() == 0 || left()+'' === right()+''" (click)="deepDive.openComparison(scanLeague(), left()+'', right()+'', sample(), teamName(left())+' vs '+teamName(right()))">Run Deep Dive →</button>
+        <button type="button" [disabled]="loading() || left() == 0 || right() == 0 || left()+'' === right()+''" (click)="run()">{{ loading() ? 'Loading…' : 'Basic comparison' }}</button>
       </div>
       <p *ngIf="teamLoading()" class="hint">Loading {{ sport().toUpperCase() }} teams…</p><p class="hint">Deep Dive uses verified ESPN history and available injury data. Basic comparison retains the existing NHL MoneyPuck xG panel. No market prices enter the Deep Dive.</p>
     </section>
