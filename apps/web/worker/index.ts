@@ -144,7 +144,7 @@ export default {
     }
     if (url.pathname === '/api/tennis/status') return json({ message: 'Tennis data provider not configured. Challenger and ITF coverage must be verified.', configured: false }, 503);
 
-    if (url.pathname === '/api/games/deep-dive') return handleDeepDive(request, env.DEEP_DIVE_ENTITLEMENTS, env.DEEP_DIVE_ACCESS);
+    if (url.pathname === '/api/games/deep-dive' || url.pathname === '/api/teams/deep-dive') return handleDeepDive(request, env.DEEP_DIVE_ENTITLEMENTS, env.DEEP_DIVE_ACCESS, NBA_ABBREVIATIONS);
     if (url.pathname === '/api/games/analyze') {
       if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
       const league = url.searchParams.get('league') || '';
