@@ -499,3 +499,12 @@ test('free Research Deep Dive resolves NBA app IDs to real ESPN teams without an
  assert.equal((await worker.fetch(req(10,'31','10'),env)).status,400);
  assert.equal((await worker.fetch(req(10),{ASSETS:assets,DEEP_DIVE_ACCESS:'paid'})).status,503);
 });
+
+test('Deep Dive accepts numeric IDs and rejects malformed IDs before upstream calls',async t=>{
+ const upstream=t.mock.method(globalThis,'fetch',async()=>{throw Error('Unexpected upstream request');});
+ const env={ASSETS:assets,DEEP_DIVE_ACCESS:'paid'};
+ const check=(query:string)=>worker.fetch(new Request('https://example.test/api/games/deep-dive?league=nba&game='+encodeURIComponent(query)),env);
+ for(const id of ['1','123','401812345','999999999999'])assert.equal((await check(id)).status,503);
+ for(const id of ['','0','001','123abc','1\\ddd','1234567890123','../123','-1'])assert.equal((await check(id)).status,400);
+ assert.equal(upstream.mock.callCount(),0);
+});
