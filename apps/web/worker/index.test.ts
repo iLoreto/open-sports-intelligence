@@ -384,3 +384,52 @@ test('Analyze returns rankings, each team’s last five games, deduplicated head
   assert.equal(body.teams[1].injuries, null);
   assert.equal(body.teams[1].historyPartial, true);
 });
+
+
+function mcpRequest(method: string, params: Record<string, unknown> = {}, options: { id?: number; origin?: string } = { id: 1 }) {
+  const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' });
+  if (options.origin) headers.set('Origin', options.origin);
+  return worker.fetch(new Request('https://example.test/mcp', { method: 'POST', headers,
+    body: JSON.stringify({ jsonrpc: '2.0', id: options.id, method, params }) }), { ASSETS: assets });
+}
+test('MCP negotiates protocol, advertises read-only tools and acknowledges notifications', async () => {
+  const init = await mcpRequest('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+  assert.equal(init.status, 200);
+  assert.equal((await init.json() as any).result.protocolVersion, '2025-11-25');
+  const listing = await mcpRequest('tools/list');
+  const tools = (await listing.json() as any).result.tools;
+  assert.ok(tools.some((t: any) => t.name === 'get_scoreboard'));
+  assert.ok(tools.every((t: any) => t.annotations.readOnlyHint && !t.annotations.destructiveHint));
+  assert.equal((await mcpRequest('notifications/initialized', {}, {})).status, 202);
+  assert.equal((await worker.fetch(request('/mcp'), { ASSETS: assets })).status, 405);
+});
+test('MCP calls ESPN ATP and preserves provider data and provenance', async t => {
+  const mock = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    assert.equal(String(input), 'https://site.api.espn.com/apis/site/v2/sports/tennis/atp/scoreboard?dates=20261208&limit=100');
+    return Response.json({ events: [{ id: '123', status: { type: { state: 'in' } } }] });
+  });
+  const response = await mcpRequest('tools/call', { name: 'get_scoreboard', arguments: { league: 'atp', date: '20261208' } });
+  const payload = (await response.json() as any).result;
+  assert.equal(payload.isError, false);
+  const data = JSON.parse(payload.content[0].text);
+  assert.equal(data.data.events[0].id, '123');
+  assert.ok(data.fetchedAt);
+  assert.equal(mock.mock.callCount(), 1);
+});
+test('MCP rejects invalid dates, inherited league names, arbitrary URLs and foreign origins without fetching', async t => {
+  const mock = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Must not fetch'); });
+  for (const args of [{ league: 'atp', date: '20260230' }, { league: 'constructor', date: '20261208' },
+    { league: 'atp', date: '20261208', url: 'https://example.org' }]) {
+    const response = await mcpRequest('tools/call', { name: 'get_scoreboard', arguments: args });
+    assert.equal((await response.json() as any).result.isError, true);
+  }
+  assert.equal((await mcpRequest('tools/list', {}, { id: 1, origin: 'https://evil.example' })).status, 403);
+  assert.equal(mock.mock.callCount(), 0);
+});
+test('MCP reports upstream failure instead of inventing scores', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('Unavailable', { status: 503 }));
+  const response = await mcpRequest('tools/call', { name: 'get_scoreboard', arguments: { league: 'atp', date: '20261208' } });
+  const payload = (await response.json() as any).result;
+  assert.equal(payload.isError, true);
+  assert.match(payload.content[0].text, /ESPN HTTP 503/);
+});
