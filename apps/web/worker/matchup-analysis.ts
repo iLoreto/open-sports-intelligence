@@ -84,7 +84,6 @@ function completedGames(schedule: Game[], before: number): PastGame[] {
 
 export async function getMatchupAnalysis(league: EspnDeepDiveSport, eventId: string, signal: AbortSignal, options: {deep?:boolean} = {}) {
   const sport = espnDeepDiveSports[league];
-  const sample = options.deep ? 10 : 5;
   const summary = await fetchJson<Summary>(SITE + sport + '/summary?event=' + eventId, signal);
   const competition = summary.header?.competitions?.[0];
   const teams = (competition?.competitors ?? []).map(({ team }) => ({
@@ -94,16 +93,38 @@ export async function getMatchupAnalysis(league: EspnDeepDiveSport, eventId: str
     throw new Error('ESPN did not return two teams for this game');
   }
 
-  const season = summary.header?.season?.year;
+  return analyzeTeams(league, teams, signal, { ...options, eventId, competition, season: summary.header?.season?.year, summaryInjuries: summary.injuries });
+}
+
+export async function getTeamComparisonAnalysis(league: EspnDeepDiveSport, leftPath: string, rightPath: string, sample: number, signal: AbortSignal) {
+  const sport = espnDeepDiveSports[league];
+  // Resolve app NBA abbreviations or ESPN numeric IDs against the provider, never equate local NBA IDs with ESPN IDs.
+  const teams = await Promise.all([leftPath,rightPath].map(async path => {
+    if (!/^(?:[0-9]{1,12}|[a-z]{2,4})$/.test(path)) throw new Error('Invalid team identifier');
+    const profile = await fetchJson<{team?:Team}>(SITE + sport + '/teams/' + path, signal);
+    const id = String(profile.team?.id ?? ''), name = profile.team?.displayName || profile.team?.name || '';
+    if (!/^[0-9]{1,12}$/.test(id) || !name || (/^[0-9]+$/.test(path) && id !== path)) throw new Error('ESPN team identity unavailable');
+    return {id,name};
+  }));
+  if (teams[0].id === teams[1].id) throw new Error('Select two different teams');
+  return analyzeTeams(league,teams,signal,{deep:true,requestedSample:sample});
+}
+
+async function analyzeTeams(league: EspnDeepDiveSport, teams:{id:string;name:string}[], signal:AbortSignal, options:{deep?:boolean;eventId?:string;competition?:Competition;season?:number;summaryInjuries?:InjuryGroup[];requestedSample?:number}) {
+  const sport=espnDeepDiveSports[league], competition=options.competition, eventId=options.eventId;
+  const requestedSample=options.requestedSample ?? (options.deep?10:5);
+  const sample=options.deep?Math.max(10,requestedSample):5;
+  const season = options.season;
   const historySeasons = league === 'nfl' || league === 'ncaaf' ? 5 : 2;
-  const seasons = season ? Array.from({ length: historySeasons }, (_, index) => String(season - index)) : [''];
+  const year=new Date().getUTCFullYear();
+  const seasons = season ? Array.from({ length: historySeasons }, (_, index) => String(season - index)) : eventId ? [''] : Array.from({length:Math.max(3,historySeasons)},(_,index)=>String(year+1-index));
   const kickoff = Date.parse(competition?.date ?? '');
   const before = Math.min(Date.now(), Number.isFinite(kickoff) ? kickoff : Date.now());
   const college = league.startsWith('ncaa');
   const [standings, poll, injuryFeed, histories] = await Promise.all([
     fetchJson<StandingGroup>(STANDINGS + sport + '/standings', signal).catch(() => null),
     college ? fetchJson<{ rankings?: Poll[] }>(SITE + sport + '/rankings', signal).catch(() => null) : null,
-    Array.isArray(summary.injuries) ? { injuries: summary.injuries } :
+    Array.isArray(options.summaryInjuries) ? { injuries: options.summaryInjuries } :
       fetchJson<{ injuries?: InjuryGroup[] }>(SITE + sport + '/injuries?limit=1000', signal).catch(() => null),
     Promise.all(teams.map(async team => {
       const results = await Promise.allSettled(seasons.map(async year => {
@@ -153,5 +174,5 @@ export async function getMatchupAnalysis(league: EspnDeepDiveSport, eventId: str
     }));
   return { source: 'ESPN', fetchedAt: new Date().toISOString(), teams: teamData, headToHead,
     historyPartial: histories.some(history => history.partial),
-    ...(options.deep ? {eventId,league,eventDate:competition?.date ?? null,historySeasons:seasons,requestedSample:sample} : {}) };
+    ...(options.deep ? {eventId,league,eventDate:competition?.date ?? null,historySeasons:seasons,requestedSample} : {}) };
 }

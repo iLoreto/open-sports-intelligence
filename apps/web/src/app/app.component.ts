@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, computed, signal } from '@angular/core';
 import { BUILD_ID } from './build-info';
 import { MatchupAnalysisComponent } from './matchup-analysis.component';
+import { DeepDiveComponent } from './deep-dive.component';
 type ScanLeague = 'nba' | 'nfl' | 'nhl' | 'mlb' | 'wnba' | 'ncaaf' | 'ncaam' | 'ncaav';
 type Sport = ScanLeague | 'tennis-men' | 'tennis-women';
 interface LeagueOption { id: Sport; label: string; women?: boolean }
@@ -23,7 +24,7 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
 };
 
 @Component({
-  selector: 'osi-root', standalone: true, imports: [CommonModule, MatchupAnalysisComponent],
+  selector: 'osi-root', standalone: true, imports: [CommonModule, MatchupAnalysisComponent, DeepDiveComponent],
   template: `
   <main class="workbench">
     <header><div class="eyebrow">OPEN SPORTS INTELLIGENCE</div><h1>Sports Research Workbench</h1></header>
@@ -41,14 +42,17 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
     <ng-container *ngIf="tab() === 'research'">
     <section class="panel" *ngIf="!isTennis()">
       <div class="eyebrow">{{ sport() === 'ncaav' ? 'COLLEGE VOLLEYBALL' : sport().toUpperCase() }} / TEAM COMPARISON</div><h2>Team vs team</h2>
-      <p>Select two teams and a historical sample. The comparison calculates completed-game win/loss and scoring averages.</p>
+      <p>Select two teams and a historical sample to run a free Deep Dive with historical comparisons, injuries and charts.</p>
       <div class="columns">
-        <label>Team A<select [value]="left()" (change)="left.set($any($event.target).value)"><option [value]="0">Select team</option><option *ngFor="let team of teams()" [value]="team.id">{{ team.full_name }}</option></select></label>
-        <label>Team B<select [value]="right()" (change)="right.set($any($event.target).value)"><option [value]="0">Select team</option><option *ngFor="let team of teams()" [value]="team.id">{{ team.full_name }}</option></select></label>
+        <label>Team A<select id="research-team-a" aria-label="Team A" [value]="left()" (change)="left.set($any($event.target).value)"><option [value]="0">Select team</option><option *ngFor="let team of teams()" [value]="team.id">{{ team.full_name }}</option></select></label>
+        <label>Team B<select id="research-team-b" aria-label="Team B" [value]="right()" (change)="right.set($any($event.target).value)"><option [value]="0">Select team</option><option *ngFor="let team of teams()" [value]="team.id">{{ team.full_name }}</option></select></label>
       </div>
-      <label>Completed games to compare<select [value]="sample()" (change)="sample.set(+$any($event.target).value)"><option [value]="5">Last 5</option><option [value]="10">Last 10</option><option [value]="20">Last 20</option></select></label>
-      <button class="run" [disabled]="loading() || !left() || !right() || left() === right()" (click)="run()">{{ loading() ? 'Loading…' : 'Run comparison →' }}</button>
-      <p *ngIf="teamLoading()" class="hint">Loading {{ sport().toUpperCase() }} teams…</p><p class="hint">Historical results from ESPN; NHL also includes season-to-date five-on-five xG from MoneyPuck. Injury, goalie, and market information are not included.</p>
+      <label>Completed games to compare<select id="research-sample" aria-label="Completed games to compare" [value]="sample()" (change)="sample.set(+$any($event.target).value)"><option [value]="5">Last 5</option><option [value]="10">Last 10</option><option [value]="20">Last 20</option></select></label>
+      <div class="sports research-actions">
+        <button class="run" [disabled]="loading() || left() == 0 || right() == 0 || left()+'' === right()+''" (click)="deepDive.openComparison(scanLeague(), left()+'', right()+'', sample(), teamName(left())+' vs '+teamName(right()))">Run Deep Dive →</button>
+        <button type="button" [disabled]="loading() || left() == 0 || right() == 0 || left()+'' === right()+''" (click)="run()">{{ loading() ? 'Loading…' : 'Basic comparison' }}</button>
+      </div>
+      <p *ngIf="teamLoading()" class="hint">Loading {{ sport().toUpperCase() }} teams…</p><p class="hint">Deep Dive uses verified ESPN history and available injury data. Basic comparison retains the existing NHL MoneyPuck xG panel. No market prices enter the Deep Dive.</p>
     </section>
     <section class="panel" *ngIf="isTennis()">
       <h2>{{ tennisLabel() }} research</h2>
@@ -56,7 +60,7 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
     </section>
     <section class="panel" *ngIf="!isTennis()" aria-live="polite"><h2>Results</h2>
       <p *ngIf="error()" class="error">{{ error() }}</p><p *ngIf="loading()">Retrieving provider data…</p>
-      <p *ngIf="!loading() && !comparison() && !error()" class="hint">Choose two teams and run a comparison.</p>
+      <p *ngIf="!loading() && !comparison() && !error()" class="hint">Choose two teams and run Deep Dive, or use Basic comparison for the original results.</p>
       <ng-container *ngIf="comparison() as c"><p class="meta">{{ c.source }} · {{ c.fetchedAt | date:'medium' }} · Last {{ c.sample }} games requested</p>
         <div class="columns">
           <div class="stats"><h3>{{ teamName(left()) }}</h3><p>{{ c.left.wins }}W–{{ c.left.losses }}L<span *ngIf="c.left.ties">–{{ c.left.ties }}T</span> ({{ c.left.games }} games)</p><p>{{ c.metricProfile?.unit || 'Points' }} scored: {{ c.left.pointsFor ?? '—' }} / game</p><p>{{ c.metricProfile?.unit || 'Points' }} allowed: {{ c.left.pointsAgainst ?? '—' }} / game</p><p *ngFor="let g of c.left.recent">{{ g.date | date:'shortDate' }} · {{ g.scored }}–{{ g.allowed }} · {{ g.win ? 'W' : 'L' }}</p></div>
@@ -106,6 +110,8 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
                 <strong><span *ngIf="group.lead.gameStatus === 'live'" class="live-indicator" aria-label="Live game">LIVE</span>{{ group.lead.event }}</strong>
                 <button *ngIf="group.lead.espnGameId as gameId" class="analyze" type="button"
                   [attr.aria-label]="'Analyze ' + group.lead.event" (click)="matchupAnalysis.open(scanLeague(), gameId, group.lead.event)">Analyze</button>
+                <button *ngIf="group.lead.espnGameId as gameId" class="analyze deep-dive" type="button"
+                  [attr.aria-label]="'Deep Dive ' + group.lead.event" (click)="deepDive.open(scanLeague(), gameId, group.lead.event)">Deep Dive</button>
               </div>
               <span class="market-percentage" [attr.aria-label]="'Ask price ' + group.askCents + ' cents'">{{ group.askCents }}¢</span>
             </div>
@@ -122,6 +128,7 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
       </ng-container>
     </section>
     <osi-matchup-analysis #matchupAnalysis></osi-matchup-analysis>
+    <osi-deep-dive #deepDive></osi-deep-dive>
     <footer class="build-footer" aria-label="Application build version">Build {{ buildId }}</footer>
   </main>`,
   styles: [`
@@ -164,7 +171,7 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
     .market-offer{display:block;padding:10px 12px;background:#111d2d;border:1px solid #354359;border-radius:8px;color:inherit;text-decoration:none;overflow-wrap:anywhere}
     .market-offer:hover,.market-offer:focus-visible{border-color:#69d8d0;background:#20354a;outline-offset:2px}
     .market-offer .meta{display:block;margin-top:4px;color:#a9b7cc}
-    .market-matchup{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.market-matchup .analyze{padding:5px 10px;font-size:13px;border-color:#45757f}
+    .market-matchup{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.market-matchup .analyze{padding:5px 10px;font-size:13px;border-color:#45757f}.market-matchup .deep-dive{background:#2454a4;color:#fff;border-color:#4d95ea}
     .market-result-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.market-percentage{font-size:clamp(24px,3vw,34px);line-height:1;font-weight:800;font-variant-numeric:tabular-nums;color:#85e6dc;white-space:nowrap}
     .stats p{font-size:14px;border-bottom:1px solid #29394e;padding-bottom:6px}@media(max-width:650px){.columns{grid-template-columns:1fr}}
   `]
