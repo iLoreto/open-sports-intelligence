@@ -1,0 +1,26 @@
+name: tennis MCP checks
+on:
+  pull_request:
+    paths:
+      - 'apps/tennis-mcp/**'
+      - 'apps/sports-mcp-core/**'
+      - '.github/workflows/tennis-mcp.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/tennis-mcp/**'
+      - 'apps/sports-mcp-core/**'
+      - '.github/workflows/tennis-mcp.yml'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --experimental-strip-types --test apps/tennis-mcp/index.test.ts
+      - run: npm ci --no-audit --no-fund
+        working-directory: apps/web
+      - run: npx --no-install tsc --ignoreConfig --noEmit --allowImportingTsExtensions --target ES2022 --module ESNext --moduleResolution Bundler --lib ES2022,DOM --skipLibCheck ../tennis-mcp/index.ts
+        working-directory: apps/web
