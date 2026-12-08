@@ -8,7 +8,7 @@ async function openScanner(page){
  await expect(page.getByRole('button',{name:'Deep Dive Alpha vs Beta'})).toBeVisible();
 }
 test('Deep Dive is adjacent to Analyze and shows a truthful unavailable state',async({page})=>{
- await page.route('**/api/games/deep-dive?**',r=>r.fulfill({status:503,json:{error:'Premium entitlement service not configured'}}));
+ await page.route('**/api/games/deep-dive?**',r=>r.fulfill({status:503,json:{error:'Verified ESPN deep-dive data temporarily unavailable'}}));
  await openScanner(page);
  await expect(page.locator('.market-matchup button')).toHaveCount(2);
  await page.getByRole('button',{name:'Deep Dive Alpha vs Beta'}).click();
@@ -19,7 +19,7 @@ test('Deep Dive is adjacent to Analyze and shows a truthful unavailable state',a
  await expect(dialog).not.toBeVisible();
  await expect(page.getByRole('button',{name:'Analyze Alpha vs Beta'})).toBeVisible();
 });
-test('authorized report renders comparative charts and honest final forecast section',async({page})=>{
+test('free public report renders comparative charts and honest final forecast section',async({page})=>{
  const summary={sample:1,wins:1,draws:0,losses:0,averageScored:100,averageAllowed:90};
  const team=name=>({name,standing:null,recent:[{date:'2026-12-01T00:00:00Z',opponent:'Opponent',scored:100,allowed:90,result:'W',venue:'home'}],injuries:[],last5:summary,last10:summary,recentHome:summary,recentAway:{...summary,sample:0,wins:0}});
  await page.route('**/api/games/deep-dive?**',r=>r.fulfill({json:{source:'ESPN',fetchedAt:'2026-12-08T20:00:00Z',eventDate:null,coverage:'partial',historyPartial:false,teams:[team('Alpha'),team('Beta')],headToHead:{sample:1,leftWins:1,rightWins:0,draws:0,meetings:[{date:'2026-12-01T00:00:00Z',scores:[100,90]}]},charts:[{id:'scoring',title:'Recent scoring per game',unit:'points',categories:['Alpha','Beta'],series:[{label:'Scored',values:[100,90]}]}],missing:['independent probability model'],notes:['Fixture report']}}));
