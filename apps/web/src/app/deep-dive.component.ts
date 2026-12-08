@@ -2,8 +2,8 @@ import { CommonModule } from '@angular/common';
 import { Component, ElementRef, ViewChild, signal } from '@angular/core';
 
 type Summary={sample:number;wins:number;draws:number;losses:number;averageScored:number|null;averageAllowed:number|null};
-type Team={name:string;venue?:string|null;standing:{rank:number|null;group:string|null;record:string|null}|null;recent:{date:string;opponent:string;scored:number;allowed:number;result:string;venue?:string|null}[];injuries:{player:string;status:string|null;detail:string|null;updatedAt:string|null}[]|null;last5:Summary;last10:Summary;recentHome:Summary;recentAway:Summary};
-type Report={source:string;fetchedAt:string;eventDate:string|null;coverage:string;historyPartial:boolean;teams:Team[];headToHead:{sample:number;leftWins:number;rightWins:number;draws:number;meetings:{date:string;scores:number[];venues?:string[]}[]};charts:{id:string;title:string;unit:string;categories:string[];series:{label:string;values:(number|null)[]}[]}[];missing:string[];notes:string[]};
+type Team={name:string;venue?:string|null;standing:{rank:number|null;group:string|null;record:string|null}|null;recent:{date:string;opponent:string;scored:number;allowed:number;result:string;venue?:string|null}[];injuries:{player:string;status:string|null;detail:string|null;updatedAt:string|null}[]|null;last5:Summary;last10:Summary;selected?:Summary;recentHome:Summary;recentAway:Summary};
+type Report={requestedSample?:number;source:string;fetchedAt:string;eventDate:string|null;coverage:string;historyPartial:boolean;teams:Team[];headToHead:{sample:number;leftWins:number;rightWins:number;draws:number;meetings:{date:string;scores:number[];venues?:string[]}[]};charts:{id:string;title:string;unit:string;categories:string[];series:{label:string;values:(number|null)[]}[]}[];missing:string[];notes:string[]};
 
 @Component({
  selector:'osi-deep-dive',standalone:true,imports:[CommonModule],
@@ -18,10 +18,10 @@ type Report={source:string;fetchedAt:string;eventDate:string|null;coverage:strin
    <div class="teams">
     <section class="panel" *ngFor="let team of report.teams">
      <h3>{{team.name}}</h3><p *ngIf="team.standing as st">{{st.group || 'Standings'}} · {{st.record || 'Record unavailable'}}</p>
-     <h4>Last 10 · {{team.last10.sample}} games</h4>
+     <h4>Last {{report.requestedSample || 10}} · {{(team.selected || team.last10).sample}} games</h4>
      <div class="form"><span *ngFor="let game of team.recent" [class.win]="game.result==='W'" [class.loss]="game.result==='L'" [attr.title]="game.opponent+' '+game.scored+'–'+game.allowed">{{game.result}}</span></div>
-     <p>{{team.last10.wins}} W · {{team.last10.draws}} T · {{team.last10.losses}} L</p>
-     <p>Last 5: {{team.last5.wins}} W / {{team.last5.sample}} games</p>
+     <p>{{(team.selected || team.last10).wins}} W · {{(team.selected || team.last10).draws}} T · {{(team.selected || team.last10).losses}} L</p>
+     <p>Last 5: {{team.last5.wins}} W / {{team.last5.sample}} games · Last 10: {{team.last10.wins}} W / {{team.last10.sample}} games</p>
      <p>Home: {{team.recentHome.wins}} W / {{team.recentHome.sample}} · Away: {{team.recentAway.wins}} W / {{team.recentAway.sample}}</p>
      <h4>Recent results</h4>
      <div *ngFor="let game of team.recent" class="line"><span>{{game.date | date:'MMM d'}} · {{game.opponent}} ({{game.venue || 'venue unknown'}})</span><strong>{{game.scored}}–{{game.allowed}}</strong></div>
@@ -55,11 +55,18 @@ export class DeepDiveComponent{
  }
  async open(league:string|null,eventId:string,title:string){
   if(!league)return;
+  return this.load('/api/games/deep-dive?'+new URLSearchParams({league,game:eventId}),title);
+ }
+ async openComparison(league:string|null,left:string,right:string,sample:number,title:string){
+  if(!league||!left||!right||left===right)return;
+  return this.load('/api/teams/deep-dive?'+new URLSearchParams({league,left,right,sample:String(sample)}),title);
+ }
+ private async load(endpoint:string,title:string){
   this.request?.abort();const request=new AbortController();this.request=request;
   this.title.set(title);this.loading.set(true);this.error.set('');this.data.set(null);this.accessTitle.set('Deep Dive unavailable');
   if(!this.dialog.nativeElement.open)this.dialog.nativeElement.showModal();
   try{
-   const response=await fetch('/api/games/deep-dive?'+new URLSearchParams({league,game:eventId}),{signal:request.signal,credentials:'same-origin'});
+   const response=await fetch(endpoint,{signal:request.signal,credentials:'same-origin'});
    const body=await response.json() as Report & {error?:string};
    if(this.request!==request)return;
    if(!response.ok){
