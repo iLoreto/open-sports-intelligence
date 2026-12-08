@@ -1,3 +1,4 @@
+import { assessMatchup } from './deep-dive-forecast.ts';
 import { getMatchupAnalysis, getTeamComparisonAnalysis, espnDeepDiveSports, type EspnDeepDiveSport } from './matchup-analysis.ts';
 type FormGame={scored:number;allowed:number;result:string;venue?:string|null};
 type EntitlementService={fetch(request:Request):Promise<Response>};
@@ -29,14 +30,15 @@ function buildReport(league:EspnDeepDiveSport,base:Awaited<ReturnType<typeof get
   {id:'form',title:'Recent results',unit:'games',categories:teams.map(t=>t.name),series:[{label:'Wins',values:teams.map(t=>t.selected.wins)},{label:'Draws / ties',values:teams.map(t=>t.selected.draws)},{label:'Losses',values:teams.map(t=>t.selected.losses)}]},
   {id:'head-to-head',title:'Head-to-head results',unit:'games',categories:[teams[0].name,'Draws / ties',teams[1].name],series:[{label:'Meetings',values:[h2h.leftWins,h2h.draws,h2h.rightWins]}]}
  ];
+ const assessment=assessMatchup(teams,h2h,{soccer,historyPartial:base.historyPartial,eventId});
  const missing=['confirmed lineups / starting players','live event statistics','opponent-strength adjustment','independent probability model',
   ...(soccer?['xG, big chances, possession, shot quality']:league==='nba'||league==='wnba'||league==='ncaam'?['pace, offensive / defensive efficiency, shooting splits']:league==='nhl'?['MoneyPuck xG, goalie confirmation, special teams']:[])];
  return {schemaVersion:1,reportType:'deep-dive',coverage:'partial',source:base.source,fetchedAt:base.fetchedAt,eventId,league,eventDate:base.eventDate??null,
-  historyPartial:base.historyPartial,requestedSample,teams,headToHead:h2h,charts,missing,
+  historyPartial:base.historyPartial,requestedSample,teams,headToHead:h2h,charts,assessment,missing,
   notes:['Recent home/away splits are within the selected historical sample, not full-season splits.',
    eventId?'Only completed games before event start are used.':'Historical comparison as of retrieval; no upcoming event, venue or starting lineup is assumed.',
    'Soccer history is limited to schedules returned by ESPN; cross-competition meetings may be missing.',
-   'No bookmaker price or implied probability is used. No prediction is returned without a validated model.']};
+   'No bookmaker price or implied probability is used. The historical assessment is directional only; calibrated win probabilities are not yet available.']};
 }
 export async function handleDeepDive(request:Request,entitlements?:EntitlementService,accessMode?:string,nbaTeamPaths:readonly string[]=[]):Promise<Response>{
  const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});

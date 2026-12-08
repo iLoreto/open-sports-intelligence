@@ -1,5 +1,7 @@
 const {test,expect}=require('@playwright/test');
 const base='http://127.0.0.1:4179/';
+const assessment={version:'historical-lean-v1',status:'lean',favorite:'Alpha',favoriteId:'1',strength:'clear',probability:null,signals:[{label:'Recent 10-game result rate',left:0.8,right:0.3,unit:'rate',weight:0.4}],reasons:['Alpha has better recent form.'],risks:['Opponent strength is not modeled.']};
+
 test.beforeEach(async({page})=>{
  await page.route('https://fonts.googleapis.com/**',r=>r.abort());
  await page.route('https://fonts.gstatic.com/**',r=>r.abort());
@@ -32,10 +34,10 @@ test('Deep Dive is adjacent to Analyze and shows a truthful unavailable state',a
 test('free public report renders comparative charts and honest final forecast section',async({page})=>{
  const summary={sample:1,wins:1,draws:0,losses:0,averageScored:100,averageAllowed:90};
  const team=name=>({name,standing:null,recent:[{date:'2026-12-01T00:00:00Z',opponent:'Opponent',scored:100,allowed:90,result:'W',venue:'home'}],injuries:[],last5:summary,last10:summary,recentHome:summary,recentAway:{...summary,sample:0,wins:0}});
- await page.route('**/api/games/deep-dive?**',r=>r.fulfill({json:{source:'ESPN',fetchedAt:'2026-12-08T20:00:00Z',eventDate:null,coverage:'partial',historyPartial:false,teams:[team('Alpha'),team('Beta')],headToHead:{sample:1,leftWins:1,rightWins:0,draws:0,meetings:[{date:'2026-12-01T00:00:00Z',scores:[100,90]}]},charts:[{id:'scoring',title:'Recent scoring per game',unit:'points',categories:['Alpha','Beta'],series:[{label:'Scored',values:[100,90]}]}],missing:['independent probability model'],notes:['Fixture report']}}));
+ await page.route('**/api/games/deep-dive?**',r=>r.fulfill({json:{source:'ESPN',fetchedAt:'2026-12-08T20:00:00Z',eventDate:null,coverage:'partial',historyPartial:false,teams:[team('Alpha'),team('Beta')],headToHead:{sample:1,leftWins:1,rightWins:0,draws:0,meetings:[{date:'2026-12-01T00:00:00Z',scores:[100,90]}]},charts:[{id:'scoring',title:'Recent scoring per game',unit:'points',categories:['Alpha','Beta'],series:[{label:'Scored',values:[100,90]}]}],assessment,missing:['independent probability model'],notes:['Fixture report']}}));
  await openScanner(page);await page.getByRole('button',{name:'Deep Dive Alpha vs Beta'}).click();
  const dialog=page.locator('osi-deep-dive dialog');await expect(dialog.getByRole('heading',{name:'Recent scoring per game'})).toBeVisible();await expect(dialog.locator('.bar')).toHaveCount(2);
- await expect(dialog.getByRole('heading',{name:'Most Likely Winners'})).toBeVisible();await expect(dialog).toContainText('No verified forecast is available');
+ await expect(dialog.getByRole('heading',{name:'Most Likely Winners'})).toBeVisible();await expect(dialog.locator('.forecast').getByRole('heading',{name:'Alpha',exact:true})).toBeVisible();await expect(dialog.locator('.forecast')).toContainText('Alpha has better recent form.');await expect(dialog.locator('.forecast')).toContainText('not a calibrated win probability');
 });
 
 test('Research tab runs the shared free Deep Dive for two selected teams and sample',async({page})=>{
@@ -45,7 +47,7 @@ test('Research tab runs the shared free Deep Dive for two selected teams and sam
  await page.route('**/api/teams/deep-dive?**',r=>{
   requests++;const q=new URL(r.request().url()).searchParams;
   expect(q.get('league')).toBe('nba');expect(q.get('left')).toBe('2');expect(q.get('right')).toBe('10');expect(q.get('sample')).toBe('20');
-  return r.fulfill({json:{source:'ESPN',requestedSample:20,fetchedAt:'2026-12-08T20:00:00Z',eventDate:null,coverage:'partial',historyPartial:false,teams:[team('Boston Celtics'),team('Golden State Warriors')],headToHead:{sample:0,leftWins:0,rightWins:0,draws:0,meetings:[]},charts:[{id:'scoring',title:'Recent scoring per game',unit:'points',categories:['Boston Celtics','Golden State Warriors'],series:[{label:'Scored',values:[110,110]}]}],missing:['independent probability model'],notes:['Historical comparison']}});
+  return r.fulfill({json:{source:'ESPN',requestedSample:20,fetchedAt:'2026-12-08T20:00:00Z',eventDate:null,coverage:'partial',historyPartial:false,teams:[team('Boston Celtics'),team('Golden State Warriors')],headToHead:{sample:0,leftWins:0,rightWins:0,draws:0,meetings:[]},charts:[{id:'scoring',title:'Recent scoring per game',unit:'points',categories:['Boston Celtics','Golden State Warriors'],series:[{label:'Scored',values:[110,110]}]}],assessment:{...assessment,favorite:'Boston Celtics',reasons:['Boston has better recent form.']},missing:['independent probability model'],notes:['Historical comparison']}});
  });
  await openApp(page);
  const teamA=page.getByRole('combobox',{name:'Team A',exact:true});
@@ -67,6 +69,7 @@ test('Research tab runs the shared free Deep Dive for two selected teams and sam
  await expect(dialog.getByRole('heading',{name:'Last 20 · 20 games'})).toHaveCount(2);
  await expect(dialog.getByRole('heading',{name:'Recent scoring per game'})).toBeVisible();
  await expect(dialog.getByRole('heading',{name:'Most Likely Winners'})).toBeVisible();
+ await expect(dialog.locator('.forecast').getByRole('heading',{name:'Boston Celtics',exact:true})).toBeVisible();
  expect(requests).toBe(1);
  await dialog.getByRole('button',{name:'Close'}).click();
  await expect(page.getByRole('button',{name:'Basic comparison'})).toBeVisible();
