@@ -103,7 +103,7 @@ export async function getTeamComparisonAnalysis(league: EspnDeepDiveSport, leftP
     if (!/^(?:[0-9]{1,12}|[a-z]{2,4})$/.test(path)) throw new Error('Invalid team identifier');
     const profile = await fetchJson<{team?:Team}>(SITE + sport + '/teams/' + path, signal);
     const id = String(profile.team?.id ?? ''), name = profile.team?.displayName || profile.team?.name || '';
-    if (!/^\\d{1,12}$/.test(id) || !name || (/^\\d+$/.test(path) && id !== path)) throw new Error('ESPN team identity unavailable');
+    if (!/^[0-9]{1,12}$/.test(id) || !name || (/^[0-9]+$/.test(path) && id !== path)) throw new Error('ESPN team identity unavailable');
     return {id,name};
   }));
   if (teams[0].id === teams[1].id) throw new Error('Select two different teams');
