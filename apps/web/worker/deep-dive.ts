@@ -29,12 +29,13 @@ export async function getDeepDive(league:EspnDeepDiveSport,eventId:string,signal
    'Only completed games before event start are used. Soccer history is limited to schedules returned by ESPN; cross-competition meetings may be missing.',
    'No bookmaker price or implied probability is used. No prediction is returned without a validated model.']};
 }
-export async function handleDeepDive(request:Request,entitlements?:EntitlementService):Promise<Response>{
+export async function handleDeepDive(request:Request,entitlements?:EntitlementService,accessMode?:string):Promise<Response>{
  const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
  if(request.method!=='GET')return json({error:'Method not allowed'},405);
  const url=new URL(request.url),league=url.searchParams.get('league')||'',game=url.searchParams.get('game')||'';
  if(!Object.hasOwn(espnDeepDiveSports,league)||!/^\d{1,12}$/.test(game))return json({error:'Supported team-sport ESPN event required. Tennis provider pending.'},400);
- // Fail closed; no public bypass or client-supplied premium flag. The trusted entitlement service must validate sessions.
+ // Public preview is an explicit server-side configuration. All other modes fail closed.
+ if(accessMode!=='free'){
  if(!entitlements)return json({error:'Premium entitlement service not configured'},503);
  const cookie=request.headers.get('Cookie');
  if(!cookie)return json({error:'Sign in to access Deep Dive'},401);
@@ -45,6 +46,7 @@ export async function handleDeepDive(request:Request,entitlements?:EntitlementSe
   const body=await decision.json() as {allowed?:boolean};
   if(body.allowed!==true)return json({error:'Deep Dive subscription required'},403);
  }catch{return json({error:'Premium entitlement verification unavailable'},503);}
+ }
  try{return json(await getDeepDive(league as EspnDeepDiveSport,game,request.signal));}
  catch{return json({error:'Verified ESPN deep-dive data unavailable'},502);}
 }
