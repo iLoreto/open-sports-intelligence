@@ -1,0 +1,24 @@
+name: MoneyPuck MCP checks
+on:
+  pull_request:
+    paths:
+      - 'apps/moneypuck-*/**'
+      - '.github/workflows/moneypuck-mcp.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/moneypuck-*/**'
+      - '.github/workflows/moneypuck-mcp.yml'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --experimental-strip-types --test apps/moneypuck-core/integration.test.ts
+      - run: npm ci --no-audit --no-fund
+        working-directory: apps/web
+      - run: npx --no-install tsc --ignoreConfig --noEmit --allowImportingTsExtensions --target ES2022 --module ESNext --moduleResolution Bundler --lib ES2022,DOM --skipLibCheck ../moneypuck-harvester/index.ts ../moneypuck-mcp/index.ts
+        working-directory: apps/web
