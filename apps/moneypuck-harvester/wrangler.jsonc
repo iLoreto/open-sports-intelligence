@@ -1,0 +1,18 @@
+{
+  "name": "moneypuck-harvester",
+  "main": "index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": {
+    "crons": [
+      "0 12 * * *"
+    ]
+  },
+  "r2_buckets": [
+    {
+      "binding": "DATASETS",
+      "bucket_name": "moneypuck-data"
+    }
+  ]
+}

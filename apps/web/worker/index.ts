@@ -1,3 +1,4 @@
+import { handleMcp } from './mcp.ts';
 import { handleDeepDive } from './deep-dive.ts';
 import { espnScoreValue as scoreValue, espnTeamSports, getMatchupAnalysis, type EspnScore, type EspnTeamSport } from './matchup-analysis.ts';
 import { getNationsScoreboard } from './nations-scoreboard.ts';
@@ -80,6 +81,7 @@ function summarize(games: Game[], id: number, sample: number) {
 export default {
   async fetch(request: Request, env: Environment): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === '/mcp') return handleMcp(request);
     if (url.pathname === '/api/live-monitor/scores') {
       if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
       const day = url.searchParams.get('date') || new Date().toISOString().slice(0, 10).replace(/-/g, '');
