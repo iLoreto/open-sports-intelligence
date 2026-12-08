@@ -27,3 +27,28 @@ test('free public report renders comparative charts and honest final forecast se
  const dialog=page.locator('osi-deep-dive dialog');await expect(dialog.getByRole('heading',{name:'Recent scoring per game'})).toBeVisible();await expect(dialog.locator('.bar')).toHaveCount(2);
  await expect(dialog.getByRole('heading',{name:'Most Likely Winners'})).toBeVisible();await expect(dialog).toContainText('No verified forecast is available');
 });
+
+test('Research tab runs the shared free Deep Dive for two selected teams and sample',async({page})=>{
+ await page.route('**/api/nba/teams',r=>r.fulfill({json:{teams:[{id:2,full_name:'Boston Celtics'},{id:10,full_name:'Golden State Warriors'}]}}));
+ const summary={sample:20,wins:12,draws:0,losses:8,averageScored:110,averageAllowed:100};
+ const team=name=>({name,standing:null,recent:[],injuries:[],last5:{...summary,sample:5,wins:3,losses:2},last10:{...summary,sample:10,wins:6,losses:4},selected:summary,recentHome:summary,recentAway:{...summary,sample:0,wins:0}});
+ let requests=0;
+ await page.route('**/api/teams/deep-dive?**',r=>{
+  requests++;const q=new URL(r.request().url()).searchParams;
+  expect(q.get('league')).toBe('nba');expect(q.get('left')).toBe('2');expect(q.get('right')).toBe('10');expect(q.get('sample')).toBe('20');
+  return r.fulfill({json:{source:'ESPN',requestedSample:20,fetchedAt:'2026-12-08T20:00:00Z',eventDate:null,coverage:'partial',historyPartial:false,teams:[team('Boston Celtics'),team('Golden State Warriors')],headToHead:{sample:0,leftWins:0,rightWins:0,draws:0,meetings:[]},charts:[{id:'scoring',title:'Recent scoring per game',unit:'points',categories:['Boston Celtics','Golden State Warriors'],series:[{label:'Scored',values:[110,110]}]}],missing:['independent probability model'],notes:['Historical comparison']}});
+ });
+ await page.goto(base);
+ await page.getByLabel('Team A',{exact:true}).selectOption('2');
+ await page.getByLabel('Team B',{exact:true}).selectOption('10');
+ await page.getByLabel('Completed games to compare').selectOption('20');
+ await page.getByRole('button',{name:/Run Deep Dive/}).click();
+ const dialog=page.locator('osi-deep-dive dialog');
+ await expect(dialog.getByRole('heading',{name:'Boston Celtics vs Golden State Warriors'})).toBeVisible();
+ await expect(dialog.getByRole('heading',{name:'Last 20 · 20 games'})).toHaveCount(2);
+ await expect(dialog.getByRole('heading',{name:'Recent scoring per game'})).toBeVisible();
+ await expect(dialog.getByRole('heading',{name:'Most Likely Winners'})).toBeVisible();
+ expect(requests).toBe(1);
+ await dialog.getByRole('button',{name:'Close'}).click();
+ await expect(page.getByRole('button',{name:'Basic comparison'})).toBeVisible();
+});
