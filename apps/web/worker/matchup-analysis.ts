@@ -13,6 +13,13 @@ export const espnTeamSports = {
 } as const;
 
 export type EspnTeamSport = keyof typeof espnTeamSports;
+export const espnDeepDiveSports = {
+  ...espnTeamSports,
+  epl: 'soccer/eng.1', champions: 'soccer/uefa.champions',
+  seriea: 'soccer/ita.1', laliga: 'soccer/esp.1', bundesliga: 'soccer/ger.1',
+  ligue1: 'soccer/fra.1', ligamx: 'soccer/mex.1', mls: 'soccer/usa.1'
+} as const;
+export type EspnDeepDiveSport = keyof typeof espnDeepDiveSports;
 export type EspnScore = string | number | { value?: number | string; displayValue?: string };
 
 export function espnScoreValue(score: EspnScore | undefined): number {
@@ -31,7 +38,7 @@ type Summary = { header?: { season?: { year?: number }; competitions?: Competiti
 type StandingEntry = { team?: Team; stats?: { name?: string; value?: number; displayValue?: string; summary?: string }[] };
 type StandingGroup = { name?: string; standings?: { entries?: StandingEntry[] }; children?: StandingGroup[] };
 type Poll = { name?: string; ranks?: { current?: number; team?: Team }[] };
-type PastGame = { id: string; date: string; teams: { id: string; name: string; score: number }[] };
+type PastGame = { id: string; date: string; teams: { id: string; name: string; score: number; homeAway: string | null }[] };
 
 async function fetchJson<T>(url: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) });
@@ -66,8 +73,8 @@ function completedGames(schedule: Game[], before: number): PastGame[] {
     const ended = event.status?.type?.completed ?? game?.status?.type?.completed;
     const date = event.date || game?.date;
     if (!ended || !event.id || !date || !(Date.parse(date) < before)) continue;
-    const teams = (game?.competitors ?? []).map(({ team, score }) => ({
-      id: team?.id || '', name: team?.displayName || team?.name || '', score: espnScoreValue(score)
+    const teams = (game?.competitors ?? []).map(({ team, score, homeAway }) => ({
+      id: team?.id || '', name: team?.displayName || team?.name || '', score: espnScoreValue(score), homeAway: homeAway === 'home' || homeAway === 'away' ? homeAway : null
     }));
     if (teams.length !== 2 || teams.some(team => !team.id || !team.name || !Number.isFinite(team.score))) continue;
     result.set(event.id, { id: event.id, date, teams });
@@ -75,8 +82,9 @@ function completedGames(schedule: Game[], before: number): PastGame[] {
   return [...result.values()].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }
 
-export async function getMatchupAnalysis(league: EspnTeamSport, eventId: string, signal: AbortSignal) {
-  const sport = espnTeamSports[league];
+export async function getMatchupAnalysis(league: EspnDeepDiveSport, eventId: string, signal: AbortSignal, options: {deep?:boolean} = {}) {
+  const sport = espnDeepDiveSports[league];
+  const sample = options.deep ? 10 : 5;
   const summary = await fetchJson<Summary>(SITE + sport + '/summary?event=' + eventId, signal);
   const competition = summary.header?.competitions?.[0];
   const teams = (competition?.competitors ?? []).map(({ team }) => ({
@@ -127,19 +135,23 @@ export async function getMatchupAnalysis(league: EspnTeamSport, eventId: string,
         updatedAt: injury.date ?? null
       })) : null;
     const recent = games.filter(game => game.teams.some(contender => contender.id === team.id))
-      .slice(0, 5).map(game => {
+      .slice(0, sample).map(game => {
         const [first, second] = game.teams;
         const [subject, opponent] = first.id === team.id ? [first, second] : [second, first];
         return { date: game.date, opponent: opponent.name, scored: subject.score, allowed: opponent.score,
-          result: subject.score > opponent.score ? 'W' : subject.score < opponent.score ? 'L' : 'T' };
+          result: subject.score > opponent.score ? 'W' : subject.score < opponent.score ? 'L' : 'T',
+          ...(options.deep ? {venue:subject.homeAway} : {}) };
       });
     return { ...team, poll: ranking ? { name: ranking.name || 'ESPN poll', rank: ranked ?? null } : null,
-      standing, recent, historyPartial: histories[index].partial, injuries };
+      standing, recent, historyPartial: histories[index].partial, injuries,
+      ...(options.deep ? {venue: (competition?.competitors ?? []).find(c=>c.team?.id===team.id)?.homeAway ?? null} : {}) };
   });
   const headToHead = games.filter(game => teams.every(team => game.teams.some(contender => contender.id === team.id)))
-    .slice(0, 5).map(game => ({
-      date: game.date, scores: teams.map(team => game.teams.find(contender => contender.id === team.id)!.score)
+    .slice(0, sample).map(game => ({
+      date: game.date, scores: teams.map(team => game.teams.find(contender => contender.id === team.id)!.score),
+      ...(options.deep ? {venues:teams.map(team=>game.teams.find(contender=>contender.id===team.id)!.homeAway)} : {})
     }));
   return { source: 'ESPN', fetchedAt: new Date().toISOString(), teams: teamData, headToHead,
-    historyPartial: histories.some(history => history.partial) };
+    historyPartial: histories.some(history => history.partial),
+    ...(options.deep ? {eventId,league,eventDate:competition?.date ?? null,historySeasons:seasons,requestedSample:sample} : {}) };
 }
