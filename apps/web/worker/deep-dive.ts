@@ -44,7 +44,7 @@ export async function handleDeepDive(request:Request,entitlements?:EntitlementSe
  const url=new URL(request.url),league=url.searchParams.get('league')||'',game=url.searchParams.get('game')||'';
  const compare=url.pathname==='/api/teams/deep-dive';
  const left=url.searchParams.get('left')||'',right=url.searchParams.get('right')||'',sample=Number(url.searchParams.get('sample')||10);
- const id=(value:string)=>/^[1-9]\\d{0,11}$/.test(value);
+ const id=(value:string)=>/^[1-9][0-9]{0,11}$/.test(value);
  if(!Object.hasOwn(espnDeepDiveSports,league)||(!compare&&!id(game))||(compare&&(!id(left)||!id(right)||left===right||![5,10,20].includes(sample))))return json({error:'Select a supported team sport and valid matchup or two different teams and sample.'},400);
  const teamPath=(value:string)=>league==='nba'?nbaTeamPaths[Number(value)-1]?.toLowerCase():value;
  const a=compare?teamPath(left):undefined,b=compare?teamPath(right):undefined;
