@@ -1,4 +1,39 @@
-# Architecture — current manual-scan implementation
+# Architecture — Sports Radar web and MCP
+
+## Current versus target (December 9, 2026)
+
+Current main includes the Angular/Worker portal and general ESPN /mcp adapter. The general MCP works in ChatGPT but still fetches raw ESPN JSON independently of the portal. Dedicated soccer/basketball/tennis/MoneyPuck MCP source exists; deployment and installation are separate checks. Do not describe planned parity as complete.
+
+Target architecture (epic #106, engineering #107):
+
+```text
+Angular web portal -> Worker HTTP API  --+
+ChatGPT -> general/dedicated MCP        --+-> shared service contracts
+                                              -> entitlement checks (future)
+                                              -> shared normalization/cache
+                                              -> sport-specific analytics
+                                              -> permitted upstream providers
+```
+
+Both access paths must enforce identical server-side entitlements for protected operations. Given the same request, data snapshot, cutoff and model version, API and MCP must produce equivalent normalized statistics and analysis. Transport code must not duplicate provider/analytics logic. Start with #116 and #117; payloads #118, typed errors #119, regression #120, premium #115. See [AGENTS.md](../AGENTS.md) for DTRD and release gates.
+
+## Module map
+
+| Module | Current responsibility |
+|---|---|
+| apps/web | Angular portal, Worker /api and general /mcp |
+| apps/sports-mcp-core | Shared MCP transport and team-service logic |
+| apps/soccer-mcp | Dedicated soccer connector |
+| apps/basketball-mcp | Dedicated basketball connector |
+| apps/tennis-mcp | Dedicated tennis connector |
+| apps/moneypuck-core | Shared hockey data services |
+| apps/moneypuck-mcp | Dedicated hockey analytics connector |
+
+NFL, MLB, UFC and boxing dedicated connectors are proposed. Preserve existing working API routes while extracting shared services.
+
+## Market research integrations
+
+Kalshi and Novig are separate providers. Current Kalshi scanner uses explicit manual requests. Novig ticket-image import is present in the live monitor; this is not a live Novig quote feed. Current /api/markets/scan?provider=novig returns HTTP 501 until a verified, permitted adapter is implemented. No synthetic fallback quotes. Keep market prices separate from independent sports analysis.
 
 ## Request flow
 
@@ -23,9 +58,9 @@ User selects provider + ask range
 - `POST /api/markets/scan`: explicit manual scan. Kalshi supported; Novig not configured. Bounded upstream pagination means coverage may be incomplete.
 - `GET /api/health`: includes `backgroundScanning: false`.
 - NBA team comparison: public ESPN team schedules, with completed-game normalization and coverage limitations.
-- Tennis: provider not configured; return a clear unavailable status.
+- Portal tennis comparison: provider not configured; return a clear unavailable status. General ESPN MCP tennis scoreboards are partially functional; see [MCP QA](espn-api/mcp.md).
 
-The current `apps/web/wrangler.jsonc` declares static assets and the Worker entrypoint; it does not declare scheduled cron triggers or a D1 history database binding.
+The tracked Worker configuration declares static assets and an entrypoint; no scheduled market-scanning cron or D1 history binding is promised. Shared manual-scan caching is separate from history (see [cache guide](shared-scan-cache.md)).
 
 ## Removed legacy design
 
