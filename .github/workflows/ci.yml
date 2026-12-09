@@ -22,10 +22,16 @@ jobs:
       - run: npm run build
       - name: Install Playwright test runner and Chromium
         run: |
-          npm install --no-save --package-lock=false @playwright/test
-          npx playwright install --with-deps chromium
+          # Keep the E2E runner outside the Angular dependency tree.
+          runner_dir="$RUNNER_TEMP/sports-radar-playwright"
+          mkdir -p "$runner_dir"
+          npm install --prefix "$runner_dir" --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.65.2
+          mkdir -p node_modules/@playwright
+          ln -sT "$runner_dir/node_modules/@playwright/test" node_modules/@playwright/test
+          node -e "console.log(require.resolve('@playwright/test'))"
+          "$runner_dir/node_modules/.bin/playwright" install --with-deps chromium
       - name: Playwright E2E regression tests
-        run: npx playwright test --config=playwright.config.cjs
+        run: '"$RUNNER_TEMP/sports-radar-playwright/node_modules/.bin/playwright" test --config=playwright.config.cjs'
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4
