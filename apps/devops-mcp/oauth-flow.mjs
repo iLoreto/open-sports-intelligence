@@ -15,7 +15,7 @@ export const owner=u=>u?.id===OWNER_ID&&typeof u.login==='string'&&u.login.toLow
 export const allowedClient=r=>r?.clientId===CLIENT_ID&&r.redirectUri===CLIENT_REDIRECT;
 const allowedScopes=r=>Array.isArray(r?.scope)&&r.scope.every(s=>s===READ||s===WRITE);
 const grantedScopes=r=>r.scope.includes(WRITE)?[READ,WRITE]:[READ];
-const redirect=(url,headers)=>{headers.set('Location',url);headers.set('Cache-Control','no-store');return new Response(null,{status:302,headers});};
+const redirect=(url,headers,status=302)=>{headers.set('Location',url);headers.set('Cache-Control','no-store');return new Response(null,{status,headers});};
 const callbackUrl=ORIGIN+'/callback';
 
 async function upstreamIdentity(code,verifier,e,fetcher){
@@ -42,44 +42,58 @@ export async function authHandler(req,e,fetcher=fetch,errorRedirect){
  if(url.pathname==='/health'&&req.method==='GET')return Response.json({service:'iloreto-devops-mcp',configured:!!configured(e),writesEnabled:e.DEVOPS_WRITES==='enabled',metadataWritesEnabled:e.DEVOPS_METADATA_WRITES==='enabled'},{headers:{'Cache-Control':'no-store'}});
  if(!configured(e))return response('Service not configured or disabled',503);
  const oauth=e.OAUTH_PROVIDER;
+ let stage='route';
  try{
   if(url.pathname==='/authorize'&&req.method==='GET'){
+   stage='parse_authorization';
    const request=await oauth.parseAuthRequest(req);
    if(!allowedClient(request)||!allowedScopes(request))return response('Only the approved ChatGPT client and DevOps scopes are supported',403);
+   stage='begin_consent';
    const details=await oauth.describeConsent(request),consent=await oauth.beginConsent(request);
    const scopes=grantedScopes(request);
    consent.headers.set('Content-Type','text/html; charset=utf-8');
    consent.headers.set('Referrer-Policy','no-referrer');
-   consent.headers.set('Content-Security-Policy',"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+   consent.headers.set('Content-Security-Policy',"default-src 'none'; form-action 'self' https://github.com https://chatgpt.com; frame-ancestors 'none'; base-uri 'none'");
    return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>iLoreto DevOps</title><h1>Connect iLoreto DevOps</h1><p>Client: '+escapeHtml(details.clientName)+' ('+escapeHtml(details.clientDomain||'chatgpt.com')+')</p><p>Access is returned to '+escapeHtml(details.redirectHost)+'.</p><p>Permissions: '+escapeHtml(scopes.join(', '))+'. Only the repository owner may sign in. Administrative operations remain separately gated.</p><form action="/authorize" method="post"><input type="hidden" name="handle" value="'+escapeHtml(consent.handle)+'"><button name="decision" value="approve">Continue with GitHub</button> <button name="decision" value="deny">Deny</button></form>',{headers:consent.headers});
   }
   if(url.pathname==='/authorize'&&req.method==='POST'){
    if(!(req.headers.get('Content-Type')||'').startsWith('application/x-www-form-urlencoded'))return response('Invalid form',415);
    if((req.headers.get('Content-Length')&&Number(req.headers.get('Content-Length'))>8192))return response('Form too large',413);
+   stage='read_consent_form';
    const form=await req.formData(),handle=form.get('handle');
    if(typeof handle!=='string'||handle.length>512)return response('Invalid consent handle');
-   if(form.get('decision')!=='approve'){const denied=await oauth.denyConsent(req,handle);return new Response(null,{status:302,headers:denied.headers});}
+   if(form.get('decision')!=='approve'){stage='deny_consent';const denied=await oauth.denyConsent(req,handle);return new Response(null,{status:303,headers:denied.headers});}
+   stage='approve_consent';
    const approved=await oauth.approveConsent(req,handle);
    if(!allowedClient(approved.request)||!allowedScopes(approved.request))return response('Invalid client or scopes',403);
    const verifier=newVerifier();
+   stage='begin_upstream';
    const upstream=await oauth.beginUpstream(approved.request,{data:{verifier},headers:approved.headers});
-   return redirect(await githubAuthorizeUrl(upstream.state,verifier,e),upstream.headers);
+   stage='github_redirect';
+   const result=redirect(await githubAuthorizeUrl(upstream.state,verifier,e),upstream.headers,303);
+   console.log(JSON.stringify({service:'iloreto-devops',event:'oauth_github_redirect',status:303}));
+   return result;
   }
   if(url.pathname==='/callback'&&req.method==='GET'){
+   stage='finish_upstream';
    const {request,data,headers}=await oauth.finishUpstream(req);
    if(!allowedClient(request)||!allowedScopes(request))return response('Invalid client or scopes',403);
    const deny=()=>redirect(errorRedirect(request,'access_denied'),headers);
    const code=url.searchParams.get('code');
    if(url.searchParams.has('error')||!code||typeof data?.verifier!=='string')return deny();
+   stage='github_identity';
    const user=await upstreamIdentity(code,data.verifier,e,fetcher);
    if(!owner(user))return deny();
+   stage='complete_authorization';
    const grant=await oauth.completeAuthorization({request,userId:String(OWNER_ID),metadata:{},scope:grantedScopes(request),props:{ownerId:OWNER_ID}});
    return redirect(grant.redirectTo,headers);
   }
   return response('Not found',404);
- }catch{
-  // OAuth helper failures may contain secrets or redirect data. Do not echo or log them.
-  return response('Authorization could not be completed. Restart the connection from ChatGPT.',400);
+ }catch(error){
+  // Never log messages, request URLs, headers, cookies, handles, state, tokens or codes.
+  const kind=error?.name==='AuthorizationError'?'authorization_rejected':error?.name==='TypeError'?'runtime_type_error':'other_failure';
+  console.warn(JSON.stringify({service:'iloreto-devops',event:'oauth_failure',stage,kind}));
+  return response('Authorization could not be completed ('+stage+'). Restart the connection from ChatGPT.',400);
  }
 }
 export async function apiHandler(req,e,ctx){

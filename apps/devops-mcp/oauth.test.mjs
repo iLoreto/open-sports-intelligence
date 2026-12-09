@@ -55,3 +55,41 @@ test('public health contains readiness only, never credentials',async()=>{
  const r=await worker.fetch(new Request(ORIGIN+'/health'),e,{});
  const j=await r.json();assert.deepEqual(j,{service:'iloreto-devops-mcp',configured:true,writesEnabled:false,metadataWritesEnabled:false});
 });
+
+test('consent POST permits only the expected OAuth redirect origins and preserves browser binding',async()=>{
+ const cookies=new Headers({'Set-Cookie':'__Host-oauth-consent-test=; Path=/; Secure; HttpOnly; Max-Age=0'});
+ let upstreamCalls=0;
+ const oauth={
+  parseAuthRequest:async()=>client,
+  describeConsent:async()=>({clientName:'ChatGPT',clientDomain:'chatgpt.com',redirectHost:'chatgpt.com'}),
+  beginConsent:async()=>({handle:'test-handle',headers:new Headers({'X-Frame-Options':'DENY'})}),
+  approveConsent:async(req,handle)=>{assert.equal(handle,'test-handle');return {request:client,headers:cookies};},
+  beginUpstream:async(request,options)=>{upstreamCalls++;assert.equal(request,client);assert.equal(options.headers,cookies);assert.equal(options.data.verifier.length,64);options.headers.append('Set-Cookie','__Host-oauth-upstream-test=binding; Path=/; Secure; HttpOnly');return {state:'upstream-state',headers:options.headers};}
+ };
+ const env={...e,OAUTH_PROVIDER:oauth};
+ const get=await authHandler(new Request(ORIGIN+'/authorize'),env);
+ assert.equal(get.headers.get('Content-Security-Policy'),"default-src 'none'; form-action 'self' https://github.com https://chatgpt.com; frame-ancestors 'none'; base-uri 'none'");
+ assert.match(await get.text(),/<form action="\/authorize" method="post">/);
+ const post=await authHandler(new Request(ORIGIN+'/authorize',{method:'POST',body:new URLSearchParams({handle:'test-handle',decision:'approve'})}),env);
+ assert.equal(post.status,303);
+ const location=new URL(post.headers.get('Location'));
+ assert.equal(location.origin,'https://github.com');
+ assert.equal(location.pathname,'/login/oauth/authorize');
+ assert.equal(location.searchParams.get('state'),'upstream-state');
+ assert.equal(location.searchParams.get('redirect_uri'),ORIGIN+'/callback');
+ assert.match(post.headers.get('Set-Cookie'),/__Host-oauth-upstream-test=binding/);
+ assert.equal(upstreamCalls,1);
+});
+test('denied consent redirects only via library response and never starts GitHub',async()=>{
+ const headers=new Headers({Location:'https://chatgpt.com/connector_platform_oauth_redirect?error=access_denied'});
+ const oauth={denyConsent:async()=>({headers}),beginUpstream:async()=>{throw Error('must not start upstream')}};
+ const r=await authHandler(new Request(ORIGIN+'/authorize',{method:'POST',body:new URLSearchParams({handle:'test-handle',decision:'deny'})}),{...e,OAUTH_PROVIDER:oauth});
+ assert.equal(r.status,303);
+ assert.equal(new URL(r.headers.get('Location')).origin,'https://chatgpt.com');
+});
+test('failed or replayed consent reports stage without exposing secrets',async()=>{
+ const oauth={approveConsent:async()=>{throw Error('sensitive test secret');},beginUpstream:async()=>{throw Error('must not start upstream')}};
+ const r=await authHandler(new Request(ORIGIN+'/authorize',{method:'POST',body:new URLSearchParams({handle:'test-handle',decision:'approve'})}),{...e,OAUTH_PROVIDER:oauth});
+ assert.equal(r.status,400);
+ const body=await r.text();assert.match(body,/approve_consent/);assert.doesNotMatch(body,/sensitive test secret|test-handle/);
+});
