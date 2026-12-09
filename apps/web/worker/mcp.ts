@@ -84,7 +84,7 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
   }
   const fetchedAt = new Date().toISOString();
   try {
-    const response = await fetcher(url, { headers: { Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(12000) });
+    const response = await fetcher(url, { headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(12000) });
     if (!response.ok) return result({ error: 'ESPN HTTP ' + response.status, source: url, fetchedAt }, true);
     const data: unknown = JSON.parse(await readLimited(response.body, 512 * 1024));
     if (!isObject(data) || data.error || data.errors) return result({ error: 'Unexpected ESPN response', source: url, fetchedAt }, true);
