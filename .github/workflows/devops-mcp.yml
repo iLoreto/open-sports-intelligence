@@ -68,6 +68,7 @@ jobs:
           [[ "$REQUEST_ID" =~ ^[A-Za-z0-9-]{1,64}$ ]]
           git check-ref-format "refs/heads/$BRANCH"
           [[ "$(gh api repos/iLoreto/open-sports-intelligence --jq .default_branch)" == main ]]
+          gh api repos/iLoreto/open-sports-intelligence/environments/devops-owner | jq -e 'any(.protection_rules[]?; .type=="required_reviewers" and .prevent_self_review==false and (.reviewers|length)==1 and .reviewers[0].type=="User" and .reviewers[0].reviewer.login=="iLoreto")' >/dev/null
           encoded=$(jq -rn --arg b "$BRANCH" '$b|@uri')
           [[ "$(gh api "repos/iLoreto/open-sports-intelligence/branches/$encoded" --jq .protected)" == false ]]
           [[ "$(gh api --method GET repos/iLoreto/open-sports-intelligence/pulls -f state=open -f head="iLoreto:$BRANCH" -F per_page=1 --jq length)" == 0 ]]
