@@ -1,0 +1,80 @@
+name: Private DevOps MCP checks and owner branch cleanup
+run-name: DevOps ${{ inputs.request_id || github.event_name }}
+on:
+  pull_request:
+    paths:
+      - 'apps/devops-mcp/**'
+      - '.github/workflows/devops-mcp.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/devops-mcp/**'
+      - '.github/workflows/devops-mcp.yml'
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Single merged temporary branch
+        required: true
+        type: string
+      expected_sha:
+        description: Exact reviewed branch tip SHA
+        required: true
+        type: string
+      request_id:
+        description: Audit correlation ID
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test apps/devops-mcp/index.test.mjs
+  cleanup:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'iLoreto' && github.triggering_actor == 'iLoreto'
+    runs-on: ubuntu-latest
+    environment: devops-owner
+    concurrency:
+      group: owner-branch-cleanup
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Validate and delete a single reviewed merged ref
+        env:
+          BRANCH: ${{ inputs.branch }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BRANCH" =~ ^(feature|fix|docs|ui|chore|test|hotfix|refactor)/[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]
+          [[ "$BRANCH" != *..* && "$BRANCH" != *//* && "$BRANCH" != *.lock && "$BRANCH" != */ ]]
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$REQUEST_ID" =~ ^[A-Za-z0-9-]{1,64}$ ]]
+          git check-ref-format "refs/heads/$BRANCH"
+          [[ "$(gh api repos/iLoreto/open-sports-intelligence --jq .default_branch)" == main ]]
+          encoded=$(jq -rn --arg b "$BRANCH" '$b|@uri')
+          [[ "$(gh api "repos/iLoreto/open-sports-intelligence/branches/$encoded" --jq .protected)" == false ]]
+          [[ "$(gh api --method GET repos/iLoreto/open-sports-intelligence/pulls -f state=open -f head="iLoreto:$BRANCH" -F per_page=1 --jq length)" == 0 ]]
+          git fetch origin +refs/heads/main:refs/remotes/origin/main "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+          [[ "$(git rev-parse "refs/remotes/origin/$BRANCH")" == "$EXPECTED_SHA" ]]
+          git merge-base --is-ancestor "$EXPECTED_SHA" refs/remotes/origin/main
+          git push --force-with-lease="refs/heads/$BRANCH:$EXPECTED_SHA" origin ":refs/heads/$BRANCH"
+          remaining=$(git ls-remote --heads origin "refs/heads/$BRANCH")
+          [[ -z "$remaining" ]]
+          printf 'Verified deleted: %s at %s (request %s)\n' "$BRANCH" "$EXPECTED_SHA" "$REQUEST_ID"
