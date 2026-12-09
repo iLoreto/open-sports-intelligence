@@ -5,9 +5,13 @@ Sports Radar by iLoreto Development connects ChatGPT to our sports data API. Ask
 
 ## What do I need?
 
-An eligible ChatGPT subscription or workspace with access to the Sports Radar plugin, and the plugin connected and enabled. A ChatGPT subscription is paid to OpenAI, not iLoreto Development. No separate Sports Radar subscription is currently required by the general read-only connector.
+**Your ChatGPT account must allow custom plugins (also called custom MCP apps or connectors).** You must be able to connect and enable Sports Radar in ChatGPT. A paid subscription alone does not guarantee this capability; check your account and workspace permissions before subscribing. See OpenAI's [custom MCP connection guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
 
-Availability depends on your plan, permissions and how the plugin is distributed. Do not purchase a plan solely for Sports Radar until you confirm that you can access it. OpenAI's [custom MCP connection guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) explains the current requirements. Public plugin availability and support on every paid plan have not yet been established.
+### Free development beta
+
+Sports Radar is currently free for invited friends and testers. Available premium features will be included at no extra charge during the development beta as they are released. We welcome real-world usage and feedback to help improve reliability and coverage.
+
+Any required ChatGPT subscription is paid separately to OpenAI, not iLoreto Development. A separate Sports Radar premium tier is planned for the future. The current general read-only endpoint is not technically invite-restricted; invitations describe our beta distribution policy, not an implemented access-control system.
 
 ## Why connect Sports Radar?
 
