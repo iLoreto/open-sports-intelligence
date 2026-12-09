@@ -13,6 +13,42 @@ Sports Radar is currently free for invited friends and testers. Available premiu
 
 Any required ChatGPT subscription is paid separately to OpenAI, not iLoreto Development. A separate Sports Radar premium tier is planned for the future. The current general read-only endpoint is not technically invite-restricted; invitations describe our beta distribution policy, not an implemented access-control system.
 
+## Install Sports Radar — browser setup required
+
+You cannot add a custom MCP server from the native ChatGPT iPhone or Android app. Open [chatgpt.com](https://chatgpt.com) in a browser and sign in to your eligible account. On a phone, try the browser's Request Desktop Website option if controls are missing; if that does not work, use a computer browser.
+
+1. Open **Plugins** in ChatGPT.
+2. Click **+**, then **Add custom MCP server**.
+3. Enter the settings below.
+4. Read the risk notice. If you agree, acknowledge it and choose **Create as a plugin**.
+5. Review the seven discovered tools and check that the plugin is available in your account.
+6. Start a new chat, enable or select Sports Radar from your available plugins, and ask: "Use Sports Radar to show today's Champions League scores." Check the returned source and retrieval timestamp.
+
+| Setting | Enter this value |
+|---|---|
+| Name | Sports Radar |
+| Description (optional) | Live sports scores, statistics and sports intelligence by iLoreto Development. |
+| Connection | Public HTTPS MCP server |
+| MCP server URL | `https://open-sports-intelligence.iloreto97.workers.dev/mcp` |
+| Authentication | No authentication |
+
+These settings are for the general read-only Sports Radar beta, not the private DevOps MCP. No API key is required. Only connect to servers you trust.
+
+### If the installation menu looks different
+
+Some accounts still have the older interface: open Settings > Apps > Create (workspace administrators may need Workspace settings > Apps > Create). Enter the same settings, choose the tool scan option, then Create. The current Plugins interface does not require a separate Developer Mode toggle.
+
+### If you cannot add the plugin
+
+- Check that you are on ChatGPT web rather than the mobile app.
+- Confirm that the account and selected workspace allow custom MCP connections. OpenAI's current documentation lists Business and Enterprise/Edu for custom MCP server connections; workspace role permissions may restrict creation. Other account eligibility must be checked individually. Buying a subscription by itself is not a guarantee of access.
+- If the custom server option is absent, ask your workspace administrator or consult the official [installation and permissions guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt). Do not share credentials or attempt to bypass account restrictions.
+- If tools cannot be discovered, recheck the URL including the /mcp ending. If a request fails, report the sport, date, error and retrieval time to the beta owner. Do not send sensitive account details.
+
+After the browser setup, try Sports Radar on the same ChatGPT account in the mobile app. Mobile conversation use has been verified on the project owner's account, but availability and installation on every tester's account have not been verified. Use the browser if the plugin is unavailable on mobile.
+
+Installation references (checked December 9, 2026): [OpenAI Help Center](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) and [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt).
+
 ## Why connect Sports Radar?
 
 | Without Sports Radar | With Sports Radar |
