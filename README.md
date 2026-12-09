@@ -6,6 +6,10 @@ Software should make people's lives better, not worse.
 
 **Market scanning is manual only.** No automatic market polling or invented 30-minute price history. The current Kalshi scanner works via the configured adapter; Novig ticket-image import exists, but live Novig market scans are not yet configured. See [architecture](docs/architecture.md) and [master roadmap #106](https://github.com/iLoreto/open-sports-intelligence/issues/106).
 
+## Start here — sports fans using ChatGPT
+
+No coding required. Read the [Sports Radar user guide](docs/sports-radar-user-guide.md) to learn what our plugin adds to ChatGPT, which membership and access requirements apply, and try example sports research questions.
+
 ## Start here — developers and AI coding assistants
 
 Read [AGENTS.md](AGENTS.md) before making changes. It is the canonical onboarding and development policy for humans, Codex, GitHub Copilot, Claude Code, Gemini CLI, Cursor and other assistants. Follow DTRD (Develop, Test, Review, Deploy), work from current remote main, reference the relevant issue, and obtain R2 review and owner approval before merge/deployment.
