@@ -1,13 +1,19 @@
 {
   "name": "iloreto-devops-mcp",
-  "main": "index.mjs",
+  "main": "oauth.mjs",
   "compatibility_date": "2026-11-01",
-  "workers_dev": false,
+  "compatibility_flags": [
+    "global_fetch_strictly_public"
+  ],
+  "workers_dev": true,
   "preview_urls": false,
-  "vars": {
-    "DEVOPS_ACCESS": "disabled",
-    "DEVOPS_WRITES": "disabled",
-    "DEVOPS_METADATA_WRITES": "disabled"
-  },
-  "observability": { "enabled": true }
+  "keep_vars": true,
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
 }
