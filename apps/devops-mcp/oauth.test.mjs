@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker,{ORIGIN,RESOURCE,owner,allowedClient,githubAuthorizeUrl,authHandler,apiHandler} from './oauth.mjs';
+import {ORIGIN,RESOURCE,owner,allowedClient,githubAuthorizeUrl,authHandler,apiHandler,createGateway} from './oauth-flow.mjs';
+const worker=createGateway({fetch(){throw Error('Disabled gateway must never contact OAuth runtime')}});
 const client={clientId:'https://chatgpt.com/oauth/client.json',redirectUri:'https://chatgpt.com/connector_platform_oauth_redirect',scope:['devops:read']};
 const e={DEVOPS_ACCESS:'enabled',GITHUB_CLIENT_ID:'test-id',GITHUB_CLIENT_SECRET:'test-secret',GITHUB_READ_TOKEN:'read-token',OAUTH_KV:{}};
 test('immutable owner identity and exact client/redirect',()=>{
