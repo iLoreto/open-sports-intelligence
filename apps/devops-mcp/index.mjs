@@ -39,7 +39,7 @@ async function authenticate(req,e,fetcher){
  const m=(req.headers.get('Authorization')||'').match(/^Bearer ([A-Za-z0-9._~+\/=-]{1,8192})$/i);if(!m)return null;
  const form=new URLSearchParams({token:m[1],token_type_hint:'access_token'});
  const basic=btoa(encodeURIComponent(e.OAUTH_INTROSPECTION_CLIENT_ID)+':'+encodeURIComponent(e.OAUTH_INTROSPECTION_SECRET));
- const r=await fetcher(e.OAUTH_INTROSPECTION_URL,{method:'POST',headers:{Authorization:'Basic '+basic,'Content-Type':'application/x-www-form-urlencoded',Accept:'application/json'},body:form,redirect:'error',signal:AbortSignal.timeout(8000)});
+ const r=await fetcher(e.OAUTH_INTROSPECTION_URL,{method:'POST',headers:{Authorization:'Basic '+basic,'Content-Type':'application/x-www-form-urlencoded',Accept:'application/json'},body:form,redirect:'manual',signal:AbortSignal.timeout(8000)});
  if(!r.ok)fail('Authentication provider unavailable');
  const p=await bounded(r,32768);const now=Math.floor(Date.now()/1000);
  if(!object(p)||p.active!==true||p.iss!==e.OAUTH_ISSUER||p.sub!==e.OWNER_SUB||!Number.isFinite(p.exp)||p.exp<=now||(p.nbf!==undefined&&(!Number.isFinite(p.nbf)||p.nbf>now))||!(p.aud===e.RESOURCE_URL||(Array.isArray(p.aud)&&p.aud.includes(e.RESOURCE_URL))))return null;
@@ -49,7 +49,7 @@ async function authenticate(req,e,fetcher){
 function gh(e,fetcher,token=e.GITHUB_READ_TOKEN) {
  if(!token)fail('GitHub credential not configured');
  return async (path,method='GET',body)=>{
-  const r=await fetcher(API+path,{method,headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'iloreto-devops-mcp','Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),redirect:'error',signal:AbortSignal.timeout(12000)});
+  const r=await fetcher(API+path,{method,headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'iloreto-devops-mcp','Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),redirect:'manual',signal:AbortSignal.timeout(12000)});
   if(!r.ok)fail('GitHub HTTP '+r.status);
   return r.status===204?null:bounded(r);
  };
@@ -105,10 +105,10 @@ async function execute(name,a,e,fetcher){
  }
  case 'run_smoke_tests':{
   if(!['nba','nhl','champions'].includes(a.league)||!day(a.date))fail('Invalid league or date');
-  const health=await fetcher(RADAR+'/api/health',{redirect:'error',signal:AbortSignal.timeout(12000)});
+  const health=await fetcher(RADAR+'/api/health',{redirect:'manual',signal:AbortSignal.timeout(12000)});
   if(!health.ok)fail('Sports Radar health HTTP '+health.status);
   const h=await bounded(health,65536);
-  const r=await fetcher(RADAR+'/mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'get_scoreboard',arguments:{league:a.league,date:a.date}}}),redirect:'error',signal:AbortSignal.timeout(15000)});
+  const r=await fetcher(RADAR+'/mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'get_scoreboard',arguments:{league:a.league,date:a.date}}}),redirect:'manual',signal:AbortSignal.timeout(15000)});
   if(!r.ok)fail('Sports Radar MCP HTTP '+r.status);
   const rpc=await bounded(r,2*1024*1024);if(rpc.error||rpc.result?.isError||rpc.id!==1)fail('Sports Radar MCP tool failed');
   const payload=JSON.parse(rpc.result?.content?.[0]?.text??'null');
