@@ -5,7 +5,7 @@ const resource='https://devops.example.test/mcp',issuer='https://identity.exampl
 const env={DEVOPS_ACCESS:'enabled',RESOURCE_URL:resource,OAUTH_ISSUER:issuer,OAUTH_INTROSPECTION_URL:issuer+'/introspect',OAUTH_INTROSPECTION_CLIENT_ID:'resource-client',OAUTH_INTROSPECTION_SECRET:'test-secret',OWNER_SUB:'owner',GITHUB_READ_TOKEN:'read-token',GITHUB_ACTIONS_TOKEN:'actions-token',GITHUB_METADATA_TOKEN:'metadata-token'};
 const token={active:true,iss:issuer,sub:'owner',aud:resource,exp:Math.floor(Date.now()/1000)+3600,scope:'devops:read devops:write'};
 const reply=(body,status=200)=>status===204?new Response(null,{status}):Response.json(body,{status});
-function fixture({claims={},ahead=0,protectedBranch=false,prs=[],tip=head,providerError=0,description='old'}={}){
+function fixture({claims={},ahead=0,protectedBranch=false,prs=[],tip=head,providerError=0,description='old',approvalGate=true}={}){
  const calls=[];
  const fetcher=async(url,init={})=>{
   calls.push({url:String(url),method:init.method??'GET',auth:new Headers(init.headers).get('Authorization'),body:init.body});
@@ -18,6 +18,7 @@ function fixture({claims={},ahead=0,protectedBranch=false,prs=[],tip=head,provid
   if(u.pathname.includes('/branches/'))return reply({name,protected:protectedBranch,commit:{sha:tip}});
   if(u.pathname.includes('/compare/'))return reply({ahead_by:ahead,behind_by:2,status:ahead?'diverged':'behind'});
   if(u.pathname.endsWith('/pulls'))return reply(prs);
+  if(u.pathname.endsWith('/environments/devops-owner'))return reply({protection_rules:approvalGate?[{type:'required_reviewers',prevent_self_review:false,reviewers:[{type:'User',reviewer:{login:'iLoreto'}}]}]:[]});
   if(u.pathname.endsWith('/deployments'))return reply([]);
   if(u.pathname.endsWith('/api/health'))return reply({backgroundScanning:false});
   if(u.pathname==='/mcp')return reply({jsonrpc:'2.0',id:1,result:{content:[{type:'text',text:JSON.stringify({source:'https://espn.example.test',fetchedAt:'2026-12-09T20:00:00Z',data:{events:[{id:'1'}]}})}],isError:false}});
@@ -64,6 +65,7 @@ test('default, protected, divergent, open PR and stale SHA never dispatch',async
 test('writes disabled and missing dedicated token fail closed',async()=>{
  for(const e of [env,{...enabled,GITHUB_ACTIONS_TOKEN:undefined}]){const f=fixture();assert.equal((await call('delete_branch',deletion,f,e)).json.result.isError,true);assert.equal(f.calls.some(x=>x.method==='POST'&&x.url.includes('api.github.com')),false);}
 });
+test('missing environment approval rule blocks dispatch',async()=>{const f=fixture({approvalGate:false});assert.equal((await call('delete_branch',deletion,f,enabled)).value.error,'Owner approval environment not configured');assert.equal(f.calls.some(x=>x.url.endsWith('/dispatches')),false);});
 test('approved exact deletion dispatches one workflow but does not claim deletion',async()=>{
  const f=fixture();const r=await call('delete_branch',deletion,f,enabled);
  assert.equal(r.value.state,'dispatched');assert.equal(r.value.deleted,false);
