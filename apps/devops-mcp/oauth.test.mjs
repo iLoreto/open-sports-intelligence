@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ORIGIN,RESOURCE,owner,allowedClient,githubAuthorizeUrl,authHandler,apiHandler,createGateway} from './oauth-flow.mjs';
+import {ORIGIN,RESOURCE,owner,allowedClient,githubAuthorizeUrl,authHandler,apiHandler,createGateway,upstreamIdentity} from './oauth-flow.mjs';
 const worker=createGateway({fetch(){throw Error('Disabled gateway must never contact OAuth runtime')}});
 const client={clientId:'https://chatgpt.com/oauth/client.json',redirectUri:'https://chatgpt.com/connector_platform_oauth_redirect',scope:['devops:read']};
 const e={DEVOPS_ACCESS:'enabled',GITHUB_CLIENT_ID:'test-id',GITHUB_CLIENT_SECRET:'test-secret',GITHUB_READ_TOKEN:'read-token',OAUTH_KV:{}};
@@ -92,4 +92,54 @@ test('failed or replayed consent reports stage without exposing secrets',async()
  const r=await authHandler(new Request(ORIGIN+'/authorize',{method:'POST',body:new URLSearchParams({handle:'test-handle',decision:'approve'})}),{...e,OAUTH_PROVIDER:oauth});
  assert.equal(r.status,400);
  const body=await r.text();assert.match(body,/approve_consent/);assert.doesNotMatch(body,/sensitive test secret|test-handle/);
+});
+
+function callbackFixture(){
+ let grants=0;
+ const oauth={finishUpstream:async()=>({request:client,data:{verifier:'a'.repeat(64)},headers:new Headers()}),completeAuthorization:async(opts)=>{grants++;assert.equal(opts.userId,'6209829');assert.deepEqual(opts.props,{ownerId:6209829});assert.deepEqual(opts.scope,['devops:read']);return {redirectTo:'https://chatgpt.com/connector_platform_oauth_redirect?code=downstream-test'};}};
+ return {env:{...e,OAUTH_PROVIDER:oauth},grants:()=>grants,request:()=>new Request(ORIGIN+'/callback?code=upstream-test&state=upstream-state')};
+}
+test('GitHub identity exchange succeeds with explicit form encoding and trimmed credentials',async()=>{
+ const fixture=callbackFixture();let calls=0;
+ const result=await authHandler(fixture.request(),{...fixture.env,GITHUB_CLIENT_ID:' test-id ',GITHUB_CLIENT_SECRET:'test-secret\n'},async(url,init)=>{
+  calls++;
+  assert.equal(init.redirect,'error');
+  if(calls===1){
+   assert.equal(url,'https://github.com/login/oauth/access_token');
+   assert.equal(init.method,'POST');
+   assert.equal(init.headers['Content-Type'],'application/x-www-form-urlencoded');
+   assert.equal(typeof init.body,'string');
+   const fields=new URLSearchParams(init.body);
+   assert.equal(fields.get('client_id'),'test-id');assert.equal(fields.get('client_secret'),'test-secret');
+   assert.equal(fields.get('redirect_uri'),ORIGIN+'/callback');assert.equal(fields.get('code'),'upstream-test');assert.equal(fields.get('code_verifier'),'a'.repeat(64));
+   return Response.json({access_token:'github-test-token'});
+  }
+  assert.equal(url,'https://api.github.com/user');assert.equal(init.headers.Authorization,'Bearer github-test-token');
+  return Response.json({id:6209829,login:'iLoreto'});
+ });
+ assert.equal(result.status,302);assert.equal(new URL(result.headers.get('Location')).origin,'https://chatgpt.com');
+ assert.equal(calls,2);assert.equal(fixture.grants(),1);
+});
+test('GitHub HTTP 200 OAuth error is distinguished and never grants access',async()=>{
+ for(const error of ['incorrect_client_credentials','redirect_uri_mismatch','bad_verification_code','unverified_user_email','secret-should-not-leak']){
+  const fixture=callbackFixture();let calls=0;
+  const result=await authHandler(fixture.request(),fixture.env,async()=>{calls++;return Response.json({error,error_description:'sensitive payload'});});
+  assert.equal(result.status,400);const body=await result.text();assert.match(body,/github_token_exchange/);
+  assert.ok(body.includes(error==='secret-should-not-leak'?'unknown_oauth_error':error));
+  assert.doesNotMatch(body,/secret-should-not-leak|sensitive payload|test-secret/);assert.equal(calls,1);assert.equal(fixture.grants(),0);
+ }
+});
+test('GitHub profile HTTP failure and wrong owner do not issue grants',async()=>{
+ for(const profile of [Response.json({message:'sensitive upstream data'},{status:401}),Response.json({id:1234,login:'other'})]){
+  const fixture=callbackFixture();let calls=0;
+  const r=await authHandler(fixture.request(),fixture.env,async()=>++calls===1?Response.json({access_token:'test-token'}):profile,()=> 'https://chatgpt.com/connector_platform_oauth_redirect?error=access_denied');
+  assert.equal(fixture.grants(),0);assert.equal(calls,2);
+  if(profile.status===401){assert.equal(r.status,400);const body=await r.text();assert.match(body,/github_profile: http_401/);assert.doesNotMatch(body,/sensitive upstream data/);}
+  else{assert.equal(r.status,302);assert.equal(new URL(r.headers.get('Location')).searchParams.get('error'),'access_denied');}
+ }
+});
+test('token exchange network failure and malformed JSON fail closed',async()=>{
+ for(const [fetcher,reason] of [[async()=>{throw Error('secret network detail');},'network_error'],[async()=>new Response('private text'),'invalid_json']]){
+  await assert.rejects(upstreamIdentity('code','verifier',e,fetcher),err=>err.stage==='github_token_exchange'&&err.reason===reason&&!err.message.includes('secret'));
+ }
 });
