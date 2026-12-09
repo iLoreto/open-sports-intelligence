@@ -10,7 +10,7 @@ const CLIENT_REDIRECT='https://chatgpt.com/connector_platform_oauth_redirect';
 const READ='devops:read',WRITE='devops:write';
 const escapeHtml=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const response=(message,status=400)=>new Response(message,{status,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}});
-const configured=e=>e.DEVOPS_ACCESS==='enabled'&&e.GITHUB_CLIENT_ID&&e.GITHUB_CLIENT_SECRET&&e.GITHUB_READ_TOKEN&&e.OAUTH_KV;
+const configured=e=>e.DEVOPS_ACCESS==='enabled'&&credential(e.GITHUB_CLIENT_ID)&&credential(e.GITHUB_CLIENT_SECRET)&&e.GITHUB_READ_TOKEN&&e.OAUTH_KV;
 export const owner=u=>u?.id===OWNER_ID&&typeof u.login==='string'&&u.login.toLowerCase()===OWNER_LOGIN.toLowerCase();
 export const allowedClient=r=>r?.clientId===CLIENT_ID&&r.redirectUri===CLIENT_REDIRECT;
 const allowedScopes=r=>Array.isArray(r?.scope)&&r.scope.every(s=>s===READ||s===WRITE);
@@ -18,21 +18,41 @@ const grantedScopes=r=>r.scope.includes(WRITE)?[READ,WRITE]:[READ];
 const redirect=(url,headers,status=302)=>{headers.set('Location',url);headers.set('Cache-Control','no-store');return new Response(null,{status,headers});};
 const callbackUrl=ORIGIN+'/callback';
 
-async function upstreamIdentity(code,verifier,e,fetcher){
- const r=await fetcher('https://github.com/login/oauth/access_token',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:e.GITHUB_CLIENT_ID,client_secret:e.GITHUB_CLIENT_SECRET,code,redirect_uri:callbackUrl,code_verifier:verifier}),redirect:'error',signal:AbortSignal.timeout(10000)});
- if(!r.ok)throw Error('GitHub code exchange failed');
- const payload=await r.json();
- if(typeof payload.access_token!=='string'||payload.error)throw Error('GitHub authorization failed');
- const profile=await fetcher('https://api.github.com/user',{headers:{Authorization:'Bearer '+payload.access_token,Accept:'application/vnd.github+json','User-Agent':'iloreto-devops-mcp'},redirect:'error',signal:AbortSignal.timeout(10000)});
- if(!profile.ok)throw Error('GitHub identity lookup failed');
+const githubErrors=new Set(['incorrect_client_credentials','redirect_uri_mismatch','bad_verification_code','unverified_user_email','invalid_grant','invalid_client','invalid_request','invalid_code_verifier','code_verifier_mismatch','access_denied','temporarily_unavailable']);
+class GitHubIdentityError extends Error {
+ constructor(stage,reason){super('GitHub identity verification failed');this.stage=stage;this.reason=reason;}
+}
+const credential=v=>typeof v==='string'?v.trim():'';
+async function githubRequest(fetcher,url,init,stage){
+ let r;try{r=await fetcher(url,init);}catch{throw new GitHubIdentityError(stage,'network_error');}
+ // GitHub's OAuth endpoint can return an OAuth error with HTTP 200.
+ let body;try{body=await r.json();}catch{throw new GitHubIdentityError(stage,r.ok?'invalid_json':'http_'+r.status);}
+ if(githubErrors.has(body?.error))throw new GitHubIdentityError(stage,body.error);
+ if(!r.ok)throw new GitHubIdentityError(stage,'http_'+r.status);
+ if(body?.error)throw new GitHubIdentityError(stage,'unknown_oauth_error');
+ return body;
+}
+export async function upstreamIdentity(code,verifier,e,fetcher){
+ const common={Accept:'application/json','User-Agent':'iloreto-devops-mcp'};
+ const payload=await githubRequest(fetcher,'https://github.com/login/oauth/access_token',{
+  method:'POST',headers:{...common,'Content-Type':'application/x-www-form-urlencoded'},
+  body:new URLSearchParams({client_id:credential(e.GITHUB_CLIENT_ID),client_secret:credential(e.GITHUB_CLIENT_SECRET),code,redirect_uri:callbackUrl,code_verifier:verifier}).toString(),
+  redirect:'error',signal:AbortSignal.timeout(10000)
+ },'github_token_exchange');
+ if(typeof payload?.access_token!=='string'||!payload.access_token||/[\s\x00-\x1f\x7f]/.test(payload.access_token))throw new GitHubIdentityError('github_token_exchange','missing_or_invalid_access_token');
+ const profile=await githubRequest(fetcher,'https://api.github.com/user',{
+  headers:{Authorization:'Bearer '+payload.access_token,Accept:'application/vnd.github+json','User-Agent':'iloreto-devops-mcp','X-GitHub-Api-Version':'2022-11-28'},
+  redirect:'error',signal:AbortSignal.timeout(10000)
+ },'github_profile');
+ if(!Number.isSafeInteger(profile?.id)||typeof profile?.login!=='string')throw new GitHubIdentityError('github_profile','invalid_identity');
  // Do not store or use the upstream GitHub login token for repository operations.
- return profile.json();
+ return profile;
 }
 export async function githubAuthorizeUrl(state,verifier,e){
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier));
  const challenge=btoa(String.fromCharCode(...new Uint8Array(digest))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
  const url=new URL('https://github.com/login/oauth/authorize');
- url.search=new URLSearchParams({client_id:e.GITHUB_CLIENT_ID,redirect_uri:callbackUrl,state,scope:'read:user',code_challenge:challenge,code_challenge_method:'S256'}).toString();
+ url.search=new URLSearchParams({client_id:credential(e.GITHUB_CLIENT_ID),redirect_uri:callbackUrl,state,scope:'read:user',code_challenge:challenge,code_challenge_method:'S256'}).toString();
  return url.href;
 }
 const newVerifier=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
@@ -90,7 +110,11 @@ export async function authHandler(req,e,fetcher=fetch,errorRedirect){
   }
   return response('Not found',404);
  }catch(error){
-  // Never log messages, request URLs, headers, cookies, handles, state, tokens or codes.
+  // Only fixed, allowlisted provider diagnostics; never log messages, URLs, headers, cookies, tokens or codes.
+  if(error instanceof GitHubIdentityError){
+   console.warn(JSON.stringify({service:'iloreto-devops',event:'oauth_failure',stage:error.stage,reason:error.reason}));
+   return response('Authorization could not be completed ('+error.stage+': '+error.reason+'). Restart the connection from ChatGPT.',400);
+  }
   const kind=error?.name==='AuthorizationError'?'authorization_rejected':error?.name==='TypeError'?'runtime_type_error':'other_failure';
   console.warn(JSON.stringify({service:'iloreto-devops',event:'oauth_failure',stage,kind}));
   return response('Authorization could not be completed ('+stage+'). Restart the connection from ChatGPT.',400);
