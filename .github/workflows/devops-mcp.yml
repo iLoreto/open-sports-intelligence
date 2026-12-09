@@ -36,14 +36,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Resolve initial OAuth dependency lock (draft PR only)
-        if: github.event_name == 'pull_request'
-        working-directory: apps/devops-mcp
-        run: |
-          if [ ! -f package-lock.json ]; then
-            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-            cat package-lock.json
-          fi
       - run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: apps/devops-mcp
       - run: npm test
