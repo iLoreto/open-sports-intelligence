@@ -40,6 +40,9 @@ jobs:
         working-directory: apps/devops-mcp
       - run: npm test
         working-directory: apps/devops-mcp
+      - name: Exercise OAuth transport in local Workers runtime
+        working-directory: apps/devops-mcp
+        run: node runtime-smoke.mjs
       - name: Bundle Worker without deploying
         working-directory: apps/devops-mcp
         run: npm exec --yes --package=wrangler@4.68.0 -- wrangler deploy --dry-run --outdir /tmp/devops-worker-dry-run
