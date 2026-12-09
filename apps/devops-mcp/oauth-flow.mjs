@@ -24,7 +24,12 @@ class GitHubIdentityError extends Error {
 }
 const credential=v=>typeof v==='string'?v.trim():'';
 async function githubRequest(fetcher,url,init,stage){
- let r;try{r=await fetcher(url,init);}catch{throw new GitHubIdentityError(stage,'network_error');}
+ let r;try{r=await fetcher(url,init);}catch(err){
+  const reason=err?.name==='TimeoutError'||err?.name==='AbortError'?'request_timeout':err?.name==='TypeError'?'fetch_type_error':'network_error';
+  throw new GitHubIdentityError(stage,reason);
+ }
+ // Never follow redirects: the request carries credentials. Manual mode works on the pinned Workers compatibility date.
+ if(r.status>=300&&r.status<400)throw new GitHubIdentityError(stage,'unexpected_redirect');
  // GitHub's OAuth endpoint can return an OAuth error with HTTP 200.
  let body;try{body=await r.json();}catch{throw new GitHubIdentityError(stage,r.ok?'invalid_json':'http_'+r.status);}
  if(githubErrors.has(body?.error))throw new GitHubIdentityError(stage,body.error);
@@ -37,12 +42,12 @@ export async function upstreamIdentity(code,verifier,e,fetcher){
  const payload=await githubRequest(fetcher,'https://github.com/login/oauth/access_token',{
   method:'POST',headers:{...common,'Content-Type':'application/x-www-form-urlencoded'},
   body:new URLSearchParams({client_id:credential(e.GITHUB_CLIENT_ID),client_secret:credential(e.GITHUB_CLIENT_SECRET),code,redirect_uri:callbackUrl,code_verifier:verifier}).toString(),
-  redirect:'error',signal:AbortSignal.timeout(10000)
+  redirect:'manual',signal:AbortSignal.timeout(10000)
  },'github_token_exchange');
  if(typeof payload?.access_token!=='string'||!payload.access_token||/[\s\x00-\x1f\x7f]/.test(payload.access_token))throw new GitHubIdentityError('github_token_exchange','missing_or_invalid_access_token');
  const profile=await githubRequest(fetcher,'https://api.github.com/user',{
   headers:{Authorization:'Bearer '+payload.access_token,Accept:'application/vnd.github+json','User-Agent':'iloreto-devops-mcp','X-GitHub-Api-Version':'2022-11-28'},
-  redirect:'error',signal:AbortSignal.timeout(10000)
+  redirect:'manual',signal:AbortSignal.timeout(10000)
  },'github_profile');
  if(!Number.isSafeInteger(profile?.id)||typeof profile?.login!=='string')throw new GitHubIdentityError('github_profile','invalid_identity');
  // Do not store or use the upstream GitHub login token for repository operations.
