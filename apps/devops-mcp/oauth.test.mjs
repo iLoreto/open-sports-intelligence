@@ -103,7 +103,7 @@ test('GitHub identity exchange succeeds with explicit form encoding and trimmed 
  const fixture=callbackFixture();let calls=0;
  const result=await authHandler(fixture.request(),{...fixture.env,GITHUB_CLIENT_ID:' test-id ',GITHUB_CLIENT_SECRET:'test-secret\n'},async(url,init)=>{
   calls++;
-  assert.equal(init.redirect,'error');
+  assert.equal(init.redirect,'manual');
   if(calls===1){
    assert.equal(url,'https://github.com/login/oauth/access_token');
    assert.equal(init.method,'POST');
@@ -141,5 +141,26 @@ test('GitHub profile HTTP failure and wrong owner do not issue grants',async()=>
 test('token exchange network failure and malformed JSON fail closed',async()=>{
  for(const [fetcher,reason] of [[async()=>{throw Error('secret network detail');},'network_error'],[async()=>new Response('private text'),'invalid_json']]){
   await assert.rejects(upstreamIdentity('code','verifier',e,fetcher),err=>err.stage==='github_token_exchange'&&err.reason===reason&&!err.message.includes('secret'));
+ }
+});
+
+test('GitHub credential-bearing requests never follow upstream redirects',async()=>{
+ for(const status of [301,302,303,307,308]){
+  for(const at of ['token','profile']){
+   let calls=0;
+   const fetcher=async(url,init)=>{
+    calls++;
+    assert.equal(init.redirect,'manual');
+    if(at==='profile'&&calls===1)return Response.json({access_token:'dummy-token'});
+    return new Response(null,{status,headers:{Location:'https://untrusted.example/collect'}});
+   };
+   await assert.rejects(upstreamIdentity('dummy-code','dummy-verifier',e,fetcher),err=>err.stage===(at==='token'?'github_token_exchange':'github_profile')&&err.reason==='unexpected_redirect');
+   assert.equal(calls,at==='token'?1:2);
+  }
+ }
+});
+test('safe fetch exception diagnostics distinguish runtime errors and timeouts',async()=>{
+ for(const [error,reason] of [[new TypeError('private detail'),'fetch_type_error'],[new DOMException('private detail','TimeoutError'),'request_timeout']]){
+  await assert.rejects(upstreamIdentity('dummy-code','dummy-verifier',e,async()=>{throw error;}),err=>err.reason===reason&&!err.message.includes('private detail'));
  }
 });
