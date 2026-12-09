@@ -128,6 +128,15 @@ export async function handle(req,e,fetcher=fetch){
  if(req.method!=='POST')return json({error:'Method not allowed'},405,{Allow:'POST'});
  let scopes;try{scopes=await authenticate(req,e,fetcher);}catch{return json({error:'Authentication service unavailable'},503);}
  if(!scopes)return json({error:'Authentication required'},401,{'WWW-Authenticate':challenge(e)});
+ return handleAuthorized(req,e,scopes,fetcher);
+}
+// Called only by a verified authorization boundary, never by a public route directly.
+export async function handleAuthorized(req,e,scopes,fetcher=fetch){
+ if(e.DEVOPS_ACCESS!=='enabled'||!e.GITHUB_READ_TOKEN)return json({error:'Service not configured or disabled'},503);
+ const url=new URL(req.url);
+ if(url.href!==e.RESOURCE_URL)return json({error:'Invalid resource'},404);
+ if(req.method!=='POST')return json({error:'Method not allowed'},405,{Allow:'POST'});
+ const origin=req.headers.get('Origin');if(origin&&origin!==url.origin&&origin!==e.ALLOWED_ORIGIN)return json({error:'Forbidden origin'},403);
  if(!scopes.has(READ))return json({error:'Insufficient scope'},403,{'WWW-Authenticate':challenge(e,READ,'insufficient_scope')});
  if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('Content-Type')||''))return json({error:'Expected application/json'},415);
  const v=req.headers.get('MCP-Protocol-Version');if(v&&!versions.includes(v))return json({error:'Unsupported protocol'},400);

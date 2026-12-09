@@ -36,7 +36,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test apps/devops-mcp/index.test.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: apps/devops-mcp
+      - run: npm test
+        working-directory: apps/devops-mcp
+      - name: Bundle Worker without deploying
+        working-directory: apps/devops-mcp
+        run: npm exec --yes --package=wrangler@4.68.0 -- wrangler deploy --dry-run --outdir /tmp/devops-worker-dry-run
   cleanup:
     needs: test
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'iLoreto' && github.triggering_actor == 'iLoreto'
