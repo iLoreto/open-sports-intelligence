@@ -417,6 +417,17 @@ test('MCP calls ESPN ATP and preserves provider data and provenance', async t =>
   assert.ok(data.fetchedAt);
   assert.equal(mock.mock.callCount(), 1);
 });
+test('MCP refuses ESPN redirects using the configured Worker redirect mode', async t => {
+  const upstream = t.mock.method(globalThis, 'fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(init?.redirect, 'manual');
+    return Response.redirect('https://example.test/elsewhere', 302);
+  });
+  const response = await mcpRequest('tools/call', { name: 'get_scoreboard', arguments: { league: 'champions', date: '20261209' } });
+  const payload = (await response.json() as any).result;
+  assert.equal(payload.isError, true);
+  assert.equal(JSON.parse(payload.content[0].text).error, 'ESPN HTTP 302');
+  assert.equal(upstream.mock.callCount(), 1);
+});
 test('MCP rejects invalid dates, inherited league names, arbitrary URLs and foreign origins without fetching', async t => {
   const mock = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Must not fetch'); });
   for (const args of [{ league: 'atp', date: '20260230' }, { league: 'constructor', date: '20261208' },
