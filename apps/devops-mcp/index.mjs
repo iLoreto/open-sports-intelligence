@@ -83,6 +83,7 @@ async function execute(name,a,e,fetcher){
   if(!sha(a.expected_sha)||!removable(a.branch)||a.confirmation!=='DELETE '+a.branch+' AT '+a.expected_sha)fail('Exact owner confirmation required');
   const p=await plan(a.branch,read);if(!p.eligible||p.head_sha!==a.expected_sha)fail('Branch not eligible or tip changed');
   const request_id=crypto.randomUUID();
+  if(!e.GITHUB_ACTIONS_TOKEN)fail('GitHub credential not configured');
   await gh(e,fetcher,e.GITHUB_ACTIONS_TOKEN)('/actions/workflows/devops-mcp.yml/dispatches','POST',{ref:'main',inputs:{branch:a.branch,expected_sha:a.expected_sha,request_id}});
   audit(name,'dispatched',{branch:a.branch,expected_sha:a.expected_sha,request_id});
   return {state:'dispatched',deleted:false,branch:a.branch,request_id,workflow:'https://github.com/'+REPO+'/actions/workflows/devops-mcp.yml',note:'Verify workflow completion and branch absence. Owner environment approval is required.'};
@@ -91,6 +92,7 @@ async function execute(name,a,e,fetcher){
   if(e.DEVOPS_WRITES!=='enabled'||e.DEVOPS_METADATA_WRITES!=='enabled')fail('Metadata writes disabled');
   if(typeof a.description!=='string'||a.description.length>350||!a.description.trim()||/[\x00-\x1f\x7f]/.test(a.description)||typeof a.expected_description!=='string'||a.expected_description.length>350||a.confirmation!=='UPDATE DESCRIPTION TO '+a.description)fail('Invalid description or confirmation');
   const current=await read('');if((current.description??'')!==a.expected_description||current.default_branch!=='main')fail('Repository description changed');
+  if(!e.GITHUB_METADATA_TOKEN)fail('GitHub credential not configured');
   const updated=await gh(e,fetcher,e.GITHUB_METADATA_TOKEN)('','PATCH',{description:a.description});
   if(updated?.description!==a.description)fail('Description update not verified');
   audit(name,'updated');return {repository:REPO,description:updated.description,updated:true};
@@ -141,4 +143,4 @@ export async function handle(req,e,fetcher=fetch){
  if(def[3]&&!scopes.has(WRITE))return json({error:'Insufficient scope'},403,{'WWW-Authenticate':challenge(e,READ+' '+WRITE,'insufficient_scope')});
  try{const value=await execute(def[0],a,e,fetcher);return reply({content:[{type:'text',text:JSON.stringify(value)}],isError:false});}catch(err){audit(def[0],'failed');const message=err instanceof Error?err.message:'';const safe=/^(GitHub HTTP \d+|Sports Radar (?:health|MCP) HTTP \d+|Invalid branch|Branch not in removable namespace|Unexpected repository or branch response|Unexpected PR response|Unexpected branches response|Unexpected branch record|Writes disabled|Exact owner confirmation required|Branch not eligible or tip changed|Metadata writes disabled|Invalid description or confirmation|Repository description changed|Description update not verified|GitHub credential not configured|Unexpected deployments response|Invalid deployment ID|Invalid league or date|Sports Radar MCP tool failed|Sports Radar response invalid|Payload too large|Missing response body)$/.test(message)?message:'Upstream request failed';return reply({content:[{type:'text',text:JSON.stringify({error:safe})}],isError:true});}
 }
-export default {fetch:handle};
+export default {fetch(request,env){return handle(request,env);}};
