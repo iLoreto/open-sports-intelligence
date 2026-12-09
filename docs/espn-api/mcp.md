@@ -1,10 +1,10 @@
 # Sports Radar MCP — public read-only integration
 
-The existing Cloudflare Worker now has a proposed `/mcp` route in this feature branch. After deployment, use:
+The general Sports Radar MCP route is deployed and was successfully called from an installed ChatGPT connector on December 9, 2026:
 
 https://open-sports-intelligence.iloreto97.workers.dev/mcp
 
-This endpoint is intended for server-to-server MCP clients. It uses stateless JSON responses over Streamable HTTP, supporting the 2025-03-26, 2025-06-18 and 2025-11-25 protocol versions. No SSE GET stream or session persistence is required. The newer 2026 protocol and ChatGPT interoperability have not yet been tested. The implementation uses native Worker APIs rather than an SDK dependency; replace or extend it with the official SDK if conformance testing requires it.
+This endpoint is intended for server-to-server MCP clients. It uses stateless JSON responses over Streamable HTTP, supporting the 2025-03-26, 2025-06-18 and 2025-11-25 protocol versions. No SSE GET stream or session persistence is required. ChatGPT interoperability was verified on December 9, 2026; newer protocol-version conformance has not been independently established. The implementation uses native Worker APIs rather than an SDK dependency; replace or extend it with the official SDK if conformance testing requires it.
 
 ## Tools
 
@@ -15,6 +15,12 @@ This endpoint is intended for server-to-server MCP clients. It uses stateless JS
 - get_health: supported leagues and transport metadata (not a live provider probe)
 
 Leagues: nba, wnba, nfl, nhl, mlb, atp, wta, epl, champions, seriea, laliga, ufc. ESPN endpoint support and schemas vary. ATP and WTA do not guarantee Challenger/ITF coverage. No fabricated scores, no market/order execution, no credentials, no arbitrary URL proxy. Errors are returned explicitly. Sources and retrieval timestamps are included with provider results. Raw upstream data is not normalized; the response is capped at 512 KiB upstream.
+
+## Production QA baseline — December 9, 2026
+
+All seven general MCP tools and 12 advertised leagues were exercised through ChatGPT. Health, live UEFA Champions League scoreboards and game summaries succeeded. Ten leagues passed representative scoreboard/schedule requests; ATP/WTA smaller requests worked but Grand Slam dates failed. NBA/NFL/NHL/MLB injury requests and NFL/MLB summaries returned generic upstream errors. The 512 KiB upstream cap is a suspected cause, not conclusively isolated. ATP/WTA individual summary calls returned HTTP 400; UFC card and fight summaries returned HTTP 404 despite scoreboard success. Soccer injury collections were empty; tennis/UFC injuries and standings lacked usable data. Sample WNBA/MLB team details lacked records. Empty results do not prove absence. Dedicated sport MCPs were not independently exercised in this audit.
+
+Track #106/#107, shared services #116, parity #117, payload normalization #118, typed errors #119 and regression #120. Sport epics and individual league acceptance tickets are linked in #106. The target is API/MCP parity with common analysis, source provenance, timestamps, bounded outputs and future server-side premium entitlements. Current generic MCP is read-only and does not authenticate subscribers; do not expose premium data until both access paths enforce entitlement checks. Refer to [AGENTS.md](../../AGENTS.md).
 
 ## Smoke test after preview deployment
 
