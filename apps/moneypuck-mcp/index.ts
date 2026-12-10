@@ -10,7 +10,7 @@ function tool(name:string,description:string,properties:Record<string,unknown>,r
 }
 const lineId={type:'string',pattern:'^[0-9]{1,32}$'};
 const minMinutes={type:'number',minimum:0,maximum:10000};
-const tools=[
+export const tools=[
  tool('get_dataset_status','Last successful MoneyPuck snapshot, season and freshness.',{},[]),
  tool('get_team_stats','Season-to-date NHL team metrics from cached MoneyPuck data.',{team,situation},['team']),
  tool('get_expected_goals','Five-on-five team xG share, xGF and xGA per 60.',{team},['team']),
@@ -69,6 +69,18 @@ export async function query(bucket:ReadBucket,name:string,args:Record<string,unk
  const matched=required(args.team,s),cap=Number(args.limit??30);
  const sorted=kind==='skaters'?matched.slice().sort((a,b)=>Number(b.I_F_xGoals??0)-Number(a.I_F_xGoals??0)):matched;
  return {...meta,situation:s,totalRows:matched.length,truncated:matched.length>cap,rows:sorted.slice(0,cap)};
+}
+// Only the Worker service-binding RPC entrypoint calls this adapter.
+// The HTTP handler below remains disabled in production.
+export async function callInternalTool(bucket:ReadBucket,name:string,args:Record<string,unknown>):Promise<string>{
+ try{
+  const data=await query(bucket,name,args);
+  if(data.stale&&name!=='get_dataset_status')return JSON.stringify(result({
+   attribution,season:data.season,harvestedAt:data.harvestedAt,origin:data.origin,stale:true,
+   error:'MoneyPuck snapshot is stale; wait for a successful provider refresh'
+  },true));
+  return JSON.stringify(result(data));
+ }catch(e){return JSON.stringify(result({attribution,error:e instanceof Error?e.message:'Dataset unavailable'},true));}
 }
 export async function handleMcp(req:Request,env:Env):Promise<Response>{
  const url=new URL(req.url);

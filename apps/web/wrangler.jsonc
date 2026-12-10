@@ -3,7 +3,8 @@
   "name": "open-sports-intelligence",
   "main": "./worker/index.ts",
   "keep_vars": true,
-  "vars": { "DEEP_DIVE_ACCESS": "free" },
+  "vars": { "DEEP_DIVE_ACCESS": "free", "MONEYPUCK_GATEWAY_ACCESS": "disabled" },
+  "services": [{ "binding": "MONEYPUCK_MCP", "service": "moneypuck-mcp" }],
   "compatibility_date": "2026-11-01",
   "previews": {},
   "d1_databases": [

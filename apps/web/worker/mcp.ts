@@ -1,3 +1,4 @@
+import { tools as moneyPuckTools } from '../../moneypuck-mcp/index.ts';
 // Stateless Streamable HTTP MCP adapter (2025-11-25 and compatible legacy versions).
 // Public read-only data only. Never proxy caller-supplied URLs, credentials or headers.
 const leagues: Record<string, string> = {
@@ -22,6 +23,43 @@ const tools = [
   tool('get_team_stats', 'Fetch ESPN team detail and available statistics using a numeric team ID.', { league, teamId: id }, ['league', 'teamId']),
   tool('get_health', 'Describe the MCP service and supported leagues. Does not probe upstream availability.', {}, [])
 ];
+// The existing ESPN endpoint is public. MoneyPuck is never exposed merely
+// because its internal binding exists. Owner test credentials are separate
+// from Cloudflare API tokens and never forwarded to the provider.
+export type MoneyPuckGateway = {
+ MONEYPUCK_MCP?: {callTool(name:string,args:Record<string,unknown>):Promise<string>};
+ MONEYPUCK_GATEWAY_ACCESS?: string;
+ MONEYPUCK_GATEWAY_TOKEN?: string;
+};
+const privateTools=moneyPuckTools.map(t=>({...t,name:'moneypuck_'+t.name,
+ description:t.description+' Source: MoneyPuck.com; cached season data only, not live.'}));
+async function authorized(request:Request,env:MoneyPuckGateway):Promise<boolean>{
+ if(env.MONEYPUCK_GATEWAY_ACCESS!=='enabled'||!env.MONEYPUCK_MCP||
+    typeof env.MONEYPUCK_GATEWAY_TOKEN!=='string'||env.MONEYPUCK_GATEWAY_TOKEN.length<32||
+    env.MONEYPUCK_GATEWAY_TOKEN.length>512)return false;
+ const value=request.headers.get('Authorization')??'';
+ if(!value.startsWith('Bearer ')||value.length>519)return false;
+ const enc=new TextEncoder();
+ const a=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(value.slice(7))));
+ const b=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(env.MONEYPUCK_GATEWAY_TOKEN)));
+ let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];
+ return diff===0;
+}
+async function callMoneyPuck(name:string,args:Record<string,unknown>,env:MoneyPuckGateway){
+ const definition=privateTools.find(t=>t.name===name);
+ if(!definition||!env.MONEYPUCK_MCP)return result({error:'MoneyPuck unavailable'},true);
+ if(Object.keys(args).some(k=>!Object.hasOwn(definition.inputSchema.properties,k))||
+    definition.inputSchema.required.some(k=>!Object.hasOwn(args,k)))return result({error:'Invalid tool arguments'},true);
+ try{
+  const raw=await env.MONEYPUCK_MCP.callTool(name.slice('moneypuck_'.length),args);
+  if(typeof raw!=='string'||new TextEncoder().encode(raw).byteLength>512*1024)throw Error('Invalid response size');
+  const payload:unknown=JSON.parse(raw);
+  if(!isObject(payload)||typeof payload.isError!=='boolean'||!Array.isArray(payload.content)||
+     payload.content.length!==1||!isObject(payload.content[0])||payload.content[0].type!=='text'||
+     typeof payload.content[0].text!=='string')throw Error('Invalid response');
+  return payload;
+ }catch{return result({error:'MoneyPuck internal service unavailable or invalid response'},true);}
+}
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -95,7 +133,7 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
     return result({ error: 'ESPN unavailable, invalid JSON, or response exceeds size limit', source: url, fetchedAt }, true);
   }
 }
-export async function handleMcp(request: Request, fetcher: typeof fetch = fetch): Promise<Response> {
+export async function handleMcp(request: Request, fetcher: typeof fetch = fetch, env:MoneyPuckGateway={}): Promise<Response> {
   const origin = request.headers.get('Origin');
   if (origin !== null && origin !== new URL(request.url).origin) return rpcError(null, -32600, 'Forbidden origin', 403);
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...headers, Allow: 'POST' } });
@@ -121,8 +159,13 @@ export async function handleMcp(request: Request, fetcher: typeof fetch = fetch)
       instructions: 'Read-only ESPN sports research. Report source and retrieval time; never infer missing scores or complete coverage.' });
   }
   if (method === 'ping') return rpcResult(requestId, {});
-  if (method === 'tools/list') return rpcResult(requestId, { tools });
+  if (method === 'tools/list') return rpcResult(requestId, { tools: await authorized(request,env)?[...tools,...privateTools]:tools });
   if (method === 'tools/call') {
+    if(typeof params.name==='string'&&privateTools.some(t=>t.name===params.name)){
+      if(!await authorized(request,env))return rpcError(requestId,-32601,'Unknown tool or invalid arguments');
+      if(params.arguments!==undefined&&!isObject(params.arguments))return rpcError(requestId,-32602,'Invalid arguments');
+      return rpcResult(requestId,await callMoneyPuck(params.name,(params.arguments??{}) as Record<string,unknown>,env));
+    }
     if (typeof params.name !== 'string' || !tools.some(t => t.name === params.name) ||
         (params.arguments !== undefined && !isObject(params.arguments))) return rpcError(requestId, -32602, 'Unknown tool or invalid arguments');
     return rpcResult(requestId, await call(params.name, (params.arguments ?? {}) as Record<string, unknown>, fetcher));
