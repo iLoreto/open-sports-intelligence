@@ -1,4 +1,6 @@
 // No live credentials or provider data: test the real SDK in workerd.
+// Locked Wrangler 4.156.0 bundles workerd with a maximum compatibility date
+// of 2026-10-30. Production configuration is intentionally unchanged.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:net';
@@ -12,7 +14,7 @@ try{
  const probe=createServer();
  await new Promise((resolve,reject)=>{probe.once('error',reject);probe.listen(0,'127.0.0.1',resolve);});
  const port=probe.address().port;await new Promise(resolve=>probe.close(resolve));
- await writeFile(join(dir,'wrangler.json'),JSON.stringify({name:'sports-oauth-local-test',main:'worker.mjs',compatibility_date:'2026-11-01',compatibility_flags:['global_fetch_strictly_public'],kv_namespaces:[{binding:'OAUTH_KV',id:'11111111111111111111111111111111'}]}));
+ await writeFile(join(dir,'wrangler.json'),JSON.stringify({name:'sports-oauth-local-test',main:'worker.mjs',compatibility_date:'2026-10-30',compatibility_flags:['global_fetch_strictly_public'],kv_namespaces:[{binding:'OAUTH_KV',id:'11111111111111111111111111111111'}]}));
  await writeFile(join(dir,'worker.mjs'),[
  "import web from '../worker/index.ts';",
  "const origin="+JSON.stringify(origin)+";",
