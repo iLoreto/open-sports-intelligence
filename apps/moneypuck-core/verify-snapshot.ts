@@ -27,6 +27,9 @@ export async function verifySnapshot(source:ReadBucket, now=Date.now()){
     assert.deepEqual(JSON.parse(json),rows,'Projected rows differ from raw CSV: '+kind);
     objects.set(jsonKey,json);
   }
+  const lineRows=JSON.parse(objects.get(manifest.prefix+'/lines.json')!) as import('./data.ts').Row[];
+  const forward=lineRows.find(r=>r.position==='line')!,pairing=lineRows.find(r=>r.position==='pairing')!;
+  assert.ok(forward&&pairing,'Missing line types');
   const calls=[
     ['get_dataset_status',{}],
     ['get_team_stats',{team:'BOS'}],
@@ -34,10 +37,13 @@ export async function verifySnapshot(source:ReadBucket, now=Date.now()){
     ['get_skater_stats',{team:'BOS',limit:1}],
     ['get_goalie_stats',{team:'NYR',limit:1}],
     ['get_special_teams',{team:'BOS'}],
+    ['get_forward_lines',{team:forward.team,limit:1}],
+    ['get_defensive_pairings',{team:pairing.team,limit:1}],
+    ['compare_lines',{left:forward.team,right:pairing.team,leftLineId:forward.lineId,rightLineId:pairing.lineId}],
     ['compare_teams',{left:'BOS',right:'NYR'}]
   ] as const;
   for(const [name,args] of calls){
-    const result=await query(bucket,name,args,now);
+    const result=await query(bucket,name,args as Record<string,unknown>,now);
     assert.equal(result.harvestedAt,manifest.harvestedAt);
     assert.equal(result.stale,false);
   }
