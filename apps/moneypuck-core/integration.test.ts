@@ -8,6 +8,7 @@ const teamNames=['BOS','NYR',...Array.from({length:30},(_,i)=>'X'+String.fromCha
 const csvs={
  teams:['team,situation,games_played,iceTime,xGoalsFor,xGoalsAgainst',...teamNames.flatMap(t=>['5on5','5on4','4on5'].map(s=>[t,s,20,36000,30,20].join(',')))].join('\n'),
  skaters:['team,situation,name,playerId,I_F_xGoals',...Array.from({length:300},(_,i)=>'BOS,all,Player '+i+','+i+','+i)].join('\n'),
+ lines:['team,situation,name,lineId,position,season,games_played,icetime,xGoalsFor,xGoalsAgainst,corsiPercentage,fenwickPercentage',...teamNames.flatMap((team,i)=>[team+',5on5,Forward-Test-Three,'+(100+i)+',line,2026,20,3600,3,2,0.55,0.54',team+',5on5,Defense-Test,'+(200+i)+',pairing,2026,20,7200,4,5,0.48,0.49'])].join('\n'),
  goalies:['team,situation,name,playerId,goals,xGoals',...Array.from({length:30},(_,i)=>'NYR,all,Goalie '+i+','+i+',10,12')].join('\n')
 };
 function memoryBucket(){
@@ -24,12 +25,12 @@ test('CSV quoted fields and rollover',()=>{
  assert.equal(seasonFor(new Date('2027-07-01T00:00Z')),2027);
  assert.throws(()=>projectCsv('team,situation\nBOS,5on5','teams'),/Missing/);
 });
-test('one harvest downloads exactly three files and commits all datasets',async()=>{
+test('one harvest downloads exactly four files and commits all datasets',async()=>{
  const {bucket,data}=memoryBucket(),calls:string[]=[];
  const m=await harvest(bucket,fixtureFetch(calls),now);
- assert.equal(calls.length,3);
+ assert.equal(calls.length,4);
  assert.equal(m.season,2026);
- assert.equal(data.size,7);
+ assert.equal(data.size,9);
  assert.equal(JSON.parse(data.get(manifestKey)!).prefix,m.prefix);
  assert.equal(m.datasets.skaters.rows,300);
 });
@@ -66,7 +67,7 @@ test('MCP disabled by default; enabled protocol lists only read-only tools',asyn
  assert.equal((await init.json() as any).result.protocolVersion,'2025-11-25');
  const listing=await handleMcp(req('tools/list'),env);
  const tools=(await listing.json() as any).result.tools;
- assert.equal(tools.length,7);assert.ok(tools.every((x:any)=>x.annotations.readOnlyHint));
+ assert.equal(tools.length,10);assert.ok(tools.every((x:any)=>x.annotations.readOnlyHint));
  const response=await handleMcp(req('tools/call',{name:'get_dataset_status',arguments:{}}),env);
  assert.equal((await response.json() as any).result.isError,true);
 });
@@ -75,7 +76,7 @@ test('release verifier checks all cached data and rejects corrupt or stale snaps
  const {verifySnapshot}=await import('./verify-snapshot.ts');
  const {bucket,data}=memoryBucket();const m=await harvest(bucket,fixtureFetch([]),now);
  const verified=await verifySnapshot(bucket,now.valueOf());
- assert.equal(verified.toolsChecked.length,7);
+ assert.equal(verified.toolsChecked.length,10);
  assert.equal(verified.counts.skaters,300);
  await assert.rejects(verifySnapshot(bucket,now.valueOf()+37*3600000),/stale/);
  const key=m.prefix+'/teams.json';
@@ -89,16 +90,16 @@ test('initial seed immediately publishes complete data, repeated seed does not f
  const {bucket,data}=memoryBucket(),calls:string[]=[];
  let checked=0;const check=async()=>{checked++;};
  const first=await seedInitial(bucket,check,fixtureFetch(calls),now);
- assert.equal(first.status,'initialized');assert.equal(calls.length,3);
+ assert.equal(first.status,'initialized');assert.equal(calls.length,4);
  assert.ok(data.has(manifestKey));assert.ok(data.has(attemptKey));
  assert.equal((await seedInitial(bucket,check,fixtureFetch(calls),now)).status,'already-initialized');
- assert.equal(checked,1);assert.equal(calls.length,3);
+ assert.equal(checked,1);assert.equal(calls.length,4);
  const {verifySnapshot}=await import('./verify-snapshot.ts');
- assert.equal((await verifySnapshot(bucket,now.valueOf())).toolsChecked.length,7);
+ assert.equal((await verifySnapshot(bucket,now.valueOf())).toolsChecked.length,10);
  assert.equal(await harvestIfDue(bucket,fixtureFetch(calls),new Date(+now+12*3600000)),null);
- assert.equal(calls.length,3);
+ assert.equal(calls.length,4);
  assert.ok(await harvestIfDue(bucket,fixtureFetch(calls),new Date(+now+24*3600000)));
- assert.equal(calls.length,6);
+ assert.equal(calls.length,8);
 });
 test('failed seed preserves attempt budget and never publishes partial manifest',async()=>{
  const {seedInitial}=await import('../moneypuck-harvester/seed.ts');
@@ -131,4 +132,25 @@ test('Cloudflare seed adapter distinguishes missing object, denied access and su
  assert.equal(await bucket.get('current.json'),null);
  await assert.rejects(bucket.get('last-attempt.json'),/403/);
  await bucket.put('current.json','{}');await assertNoHarvester();
+});
+
+test('line queries expose historical chemistry, sample size and exact IDs without provider requests',async t=>{
+ const {bucket}=memoryBucket();await harvest(bucket,fixtureFetch([]),now);
+ const blocked=t.mock.method(globalThis,'fetch',async()=>{throw Error('No upstream calls');});
+ const forwards=await query(bucket,'get_forward_lines',{team:'BOS',minMinutes:30},+now) as any;
+ assert.equal(forwards.rows[0].lineId,'100');assert.equal(forwards.rows[0].sharedMinutes,60);
+ assert.equal(forwards.rows[0].xgShare,0.6);assert.equal(forwards.rows[0].xgf60,3);
+ assert.equal(forwards.lineupConfirmed,false);
+ const defense=await query(bucket,'get_defensive_pairings',{team:'NYR'},+now) as any;
+ assert.equal(defense.rows[0].lineId,'201');assert.equal(defense.rows[0].sharedMinutes,120);
+ const compare=await query(bucket,'compare_lines',{left:'BOS',right:'NYR',leftLineId:'100',rightLineId:'201'},+now) as any;
+ assert.equal(compare.right.position,'pairing');
+ assert.equal((await query(bucket,'get_forward_lines',{team:'BOS',minMinutes:100},+now) as any).totalRows,0);
+ await assert.rejects(query(bucket,'compare_lines',{left:'BOS',right:'NYR',leftLineId:'999',rightLineId:'201'},+now),/not uniquely found/);
+ assert.equal(blocked.mock.callCount(),0);
+});
+test('a failure on fourth dataset never publishes incomplete snapshot',async()=>{
+ const {bucket,data}=memoryBucket();const calls:string[]=[];
+ await assert.rejects(harvest(bucket,async input=>String(input).endsWith('lines.csv')?new Response('down',{status:503}):fixtureFetch(calls)(input),now),/503/);
+ assert.equal(data.has(manifestKey),false);assert.equal(calls.length,3);
 });
