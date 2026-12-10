@@ -1,4 +1,4 @@
-import { harvest, harvestIfDue } from './index.ts';
+import { harvest, harvestIfDue, attemptKey } from './index.ts';
 import { readManifest, manifestKey, kinds, sourceUrl, seasonFor, parseCsv, projectCsv, type WriteBucket } from '../moneypuck-core/data.ts';
 
 // Only an empty bucket may initiate a seed. The caller must prove that no
@@ -14,9 +14,25 @@ export async function seedInitial(bucket:WriteBucket,assertNoHarvester:()=>Promi
   return {status:'initialized',manifest};
 }
 
-// Operator-staged data is not a provider refresh. Keep the provider attempt
-// marker untouched; validate all CSVs before writing any snapshot.
-export const recoveryKey='moneypuck-recovery.json';
+// Operator-staged data is not a provider refresh. Preserve a valid attempt
+// marker; if it was deleted or corrupted, restore a conservative cooldown
+// before publishing the first snapshot or enabling the scheduled Worker.
+async function ensureRecoveryCooldown(bucket:WriteBucket,now:Date){
+  if(!Number.isFinite(now.valueOf()))throw Error('Invalid recovery time');
+  const existing=await bucket.get(attemptKey);
+  if(existing){
+    // Read failures must propagate; only malformed contents are repairable.
+    const raw=await existing.text();
+    let prior:unknown;
+    try{prior=JSON.parse(raw)?.attemptedAt;}catch{}
+    if(typeof prior==='string'&&Number.isFinite(Date.parse(prior)))return;
+  }
+  const value=JSON.stringify({attemptedAt:now.toISOString()});
+  await bucket.put(attemptKey,value);
+  const stored=await bucket.get(attemptKey);
+  if(!stored||await stored.text()!==value)throw Error('Recovery cooldown marker write verification failed');
+}
+
 export async function recoverInitial(bucket:WriteBucket,assertNoHarvester:()=>Promise<void>,now=new Date()){
   if(await bucket.get(manifestKey)){
     const manifest=await readManifest(bucket);
@@ -25,22 +41,24 @@ export async function recoverInitial(bucket:WriteBucket,assertNoHarvester:()=>Pr
   }
   await assertNoHarvester();
   const season=seasonFor(now);
-  const object=await bucket.get(recoveryKey);
-  if(!object)throw Error('Missing '+recoveryKey);
-  const raw=await object.text();
-  if(new TextEncoder().encode(raw).byteLength>90*1024*1024)throw Error('Recovery bundle exceeds size limit');
-  const bundle=JSON.parse(raw);
-  if(bundle?.version!==1||bundle.season!==season||!bundle.datasets||typeof bundle.datasets!=='object'||Array.isArray(bundle.datasets)||Object.keys(bundle.datasets).length!==kinds.length)throw Error('Invalid recovery bundle or season');
   const files=new Map<string,string>();
+  // Use the original four provider CSVs at the private bucket root.
+  // The previous JSON recovery object is deliberately ignored.
   for(const kind of kinds){
-    const csv=bundle.datasets[kind];
-    if(typeof csv!=='string'||new TextEncoder().encode(csv).byteLength>20*1024*1024)throw Error('Missing or oversized recovery '+kind+'.csv');
+    const key=kind+'.csv';
+    const object=await bucket.get(key);
+    if(!object)throw Error('Missing recovery object: '+key);
+    const csv=await object.text();
+    const bytes=new TextEncoder().encode(csv).byteLength;
+    if(bytes===0)throw Error('Empty recovery object: '+key+' (0 bytes)');
+    if(bytes>20*1024*1024)throw Error('Oversized recovery object: '+key);
     const records=parseCsv(csv),header=records.shift();
     const index=header?.indexOf('season')??-1;
     if(index<0||!records.length||records.some(row=>row[index]!==String(season)))throw Error('Recovery '+kind+' season mismatch');
-    projectCsv(csv,kind);
+    try{projectCsv(csv,kind);}catch(error){throw Error('Recovery '+key+' validation failed: '+(error instanceof Error?error.message:'unknown error'));}
     files.set(sourceUrl(season,kind),csv);
   }
+  await ensureRecoveryCooldown(bucket,now);
   const offline:typeof fetch=async input=>{
     const csv=files.get(String(input));
     if(csv===undefined)throw Error('Unexpected offline source');
