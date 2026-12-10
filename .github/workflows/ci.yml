@@ -20,6 +20,8 @@ jobs:
       - run: npm run test:scanner && npm run test:cache && npm run test:nba-api && npm run test:nhl-xg
       - run: npm run typecheck:worker
       - run: npm run build
+      - name: Bundle web Worker with OAuth without deployment
+        run: npx --no-install wrangler deploy --dry-run --outdir /tmp/sports-radar-worker
       - name: Install Playwright test runner and Chromium
         run: |
           # Keep the E2E runner outside the Angular dependency tree.

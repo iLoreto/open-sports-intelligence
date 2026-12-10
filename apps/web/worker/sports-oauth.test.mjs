@@ -1,0 +1,183 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ORIGIN,RESOURCE,owner,allowedClient,githubAuthorizeUrl,authHandler,apiHandler,createGateway,upstreamIdentity} from './sports-oauth-flow.mjs';
+const worker=createGateway({fetch(){throw Error('Disabled gateway must never contact OAuth runtime')}});
+const client={clientId:'https://chatgpt.com/oauth/client.json',redirectUri:'https://chatgpt.com/connector_platform_oauth_redirect',scope:['sports:read']};
+const validAuth={scope:['sports:read'],userId:'6209829',clientId:client.clientId,audience:RESOURCE};
+const e={MONEYPUCK_GATEWAY_ACCESS:'enabled',SPORTS_GITHUB_CLIENT_ID:'test-id',SPORTS_GITHUB_CLIENT_SECRET:'test-secret',MONEYPUCK_MCP:{callTool:async()=>JSON.stringify({content:[{type:'text',text:'{"stale":true}'}],isError:false})},OAUTH_KV:{}};
+test('immutable owner identity and exact client/redirect',()=>{
+ assert.equal(owner({id:6209829,login:'iLoreto'}),true);
+ assert.equal(owner({id:99,login:'iLoreto'}),false);
+ assert.equal(owner({id:6209829,login:'other'}),false);
+ assert.equal(allowedClient(client),true);
+ assert.equal(allowedClient({...client,redirectUri:'https://evil.example/'}),false);
+ assert.equal(allowedClient({...client,clientId:'https://evil.example/client.json'}),false);
+});
+test('disabled or incomplete service is closed even for OAuth discovery',async()=>{
+ for(const env of [{}, {...e,MONEYPUCK_GATEWAY_ACCESS:'disabled'},{...e,OAUTH_KV:undefined}]){
+  assert.equal((await worker.fetch(new Request(ORIGIN+'/.well-known/oauth-authorization-server'),env,{})).status,503);
+  assert.equal((await worker.fetch(new Request(RESOURCE),env,{})).status,503);
+ }
+ assert.equal((await worker.fetch(new Request('https://evil.example/mcp'),e,{})).status,404);
+});
+test('upstream PKCE challenge never sends GitHub secret or verifier',async()=>{
+ const v='a'.repeat(64),u=new URL(await githubAuthorizeUrl('server-bound-state',v,e));
+ assert.equal(u.origin,'https://github.com');
+ assert.equal(u.searchParams.get('redirect_uri'),ORIGIN+'/callback');
+ assert.equal(u.searchParams.get('code_challenge_method'),'S256');
+ assert.equal(u.searchParams.get('code_challenge').length,43);
+ assert.equal(u.searchParams.get('scope'),'read:user');
+ assert.equal(u.searchParams.get('state'),'server-bound-state');
+ assert.equal(u.href.includes('test-secret'),false);assert.equal(u.href.includes(v),false);
+});
+test('consent screen escapes client metadata and rejects untrusted client',async()=>{
+ const mock={parseAuthRequest:async()=>client,describeConsent:async()=>({clientName:'<script>alert(1)</script>',clientDomain:'chatgpt.com',redirectHost:'chatgpt.com'}),beginConsent:async()=>({handle:'test-handle',headers:new Headers({'X-Frame-Options':'DENY'})})};
+ const r=await authHandler(new Request(ORIGIN+'/authorize'),{...e,OAUTH_PROVIDER:mock});
+ assert.equal(r.status,200);assert.match(await r.text(),/&#60;script&#62;/);
+ assert.equal((await authHandler(new Request(ORIGIN+'/authorize'),{...e,OAUTH_PROVIDER:{...mock,parseAuthRequest:async()=>({...client,redirectUri:'https://evil.example/'})}})).status,403);
+});
+test('missing or wrong owner grant never reaches MoneyPuck service',async()=>{
+ const req=()=>new Request(RESOURCE,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})});
+ assert.equal((await apiHandler(req(),e,{})).status,403);
+ assert.equal((await apiHandler(req(),e,{props:{ownerId:99},auth:validAuth})).status,403);
+ assert.equal((await apiHandler(req(),e,{props:{ownerId:6209829},auth:{...validAuth,scope:[]}})).status,403);
+ for(const auth of [{...validAuth,userId:'99'},{...validAuth,clientId:'other'},{...validAuth,audience:ORIGIN+'/mcp'}]){
+  assert.equal((await apiHandler(req(),e,{props:{ownerId:6209829},auth})).status,403);
+ }
+ const r=await apiHandler(req(),e,{props:{ownerId:6209829},auth:validAuth});
+ assert.equal(r.status,200);assert.equal((await r.json()).result.tools.length,17);
+});
+test('callback refuses mismatched client and unbound state without contacting GitHub',async()=>{
+ const req=new Request(ORIGIN+'/callback?code=test&state=bad');
+ const unexpected=()=>{throw Error('unexpected fetch')};
+ const bad={...e,OAUTH_PROVIDER:{finishUpstream:async()=>{throw Error('state/cookie invalid')}}};
+ assert.equal((await authHandler(req,bad,unexpected)).status,400);
+ const mismatch={...e,OAUTH_PROVIDER:{finishUpstream:async()=>({request:{...client,clientId:'https://evil.example/client.json'},data:{verifier:'v'},headers:new Headers()})}};
+ assert.equal((await authHandler(req,mismatch,unexpected)).status,403);
+});
+test('public ESPN route stays compatible; forged headers never expose private tools',async()=>{
+ const {default:web}=await import('./index.ts');
+ const env={...e,ASSETS:{fetch:async()=>new Response('asset')}};
+ const req=path=>new Request(ORIGIN+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer forged','X-Owner-Id':'6209829'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})});
+ const r=await web.fetch(req('/mcp'),env);
+ assert.equal(r.status,200);assert.equal((await r.json()).result.tools.length,7);
+ const blocked=await web.fetch(req('/mcp/owner'),{...env,MONEYPUCK_GATEWAY_ACCESS:'disabled'});
+ assert.equal(blocked.status,503);
+});
+test('verified owner context can call MoneyPuck but wrong context never invokes the binding',async()=>{
+ let calls=0;
+ const env={...e,MONEYPUCK_MCP:{callTool:async(name,args)=>{calls++;assert.equal(name,'get_dataset_status');assert.deepEqual(args,{});return JSON.stringify({content:[{type:'text',text:'{"stale":true}'}],isError:false});}}};
+ const req=()=>new Request(RESOURCE,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'moneypuck_get_dataset_status',arguments:{}}})});
+ assert.equal((await apiHandler(req(),env,{props:{ownerId:6209829},auth:{...validAuth,scope:[]}})).status,403);
+ assert.equal(calls,0);
+ const r=await apiHandler(req(),env,{props:{ownerId:6209829},auth:validAuth});assert.equal(r.status,200);assert.equal((await r.json()).result.isError,false);assert.equal(calls,1);
+});
+
+test('consent POST permits only the expected OAuth redirect origins and preserves browser binding',async()=>{
+ const cookies=new Headers({'Set-Cookie':'__Host-oauth-consent-test=; Path=/; Secure; HttpOnly; Max-Age=0'});
+ let upstreamCalls=0;
+ const oauth={
+  parseAuthRequest:async()=>client,
+  describeConsent:async()=>({clientName:'ChatGPT',clientDomain:'chatgpt.com',redirectHost:'chatgpt.com'}),
+  beginConsent:async()=>({handle:'test-handle',headers:new Headers({'X-Frame-Options':'DENY'})}),
+  approveConsent:async(req,handle)=>{assert.equal(handle,'test-handle');return {request:client,headers:cookies};},
+  beginUpstream:async(request,options)=>{upstreamCalls++;assert.equal(request,client);assert.equal(options.headers,cookies);assert.equal(options.data.verifier.length,64);options.headers.append('Set-Cookie','__Host-oauth-upstream-test=binding; Path=/; Secure; HttpOnly');return {state:'upstream-state',headers:options.headers};}
+ };
+ const env={...e,OAUTH_PROVIDER:oauth};
+ const get=await authHandler(new Request(ORIGIN+'/authorize'),env);
+ assert.equal(get.headers.get('Content-Security-Policy'),"default-src 'none'; form-action 'self' https://github.com https://chatgpt.com; frame-ancestors 'none'; base-uri 'none'");
+ assert.match(await get.text(),/<form action="\/authorize" method="post">/);
+ const post=await authHandler(new Request(ORIGIN+'/authorize',{method:'POST',body:new URLSearchParams({handle:'test-handle',decision:'approve'})}),env);
+ assert.equal(post.status,303);
+ const location=new URL(post.headers.get('Location'));
+ assert.equal(location.origin,'https://github.com');
+ assert.equal(location.pathname,'/login/oauth/authorize');
+ assert.equal(location.searchParams.get('state'),'upstream-state');
+ assert.equal(location.searchParams.get('redirect_uri'),ORIGIN+'/callback');
+ assert.match(post.headers.get('Set-Cookie'),/__Host-oauth-upstream-test=binding/);
+ assert.equal(upstreamCalls,1);
+});
+test('denied consent redirects only via library response and never starts GitHub',async()=>{
+ const headers=new Headers({Location:'https://chatgpt.com/connector_platform_oauth_redirect?error=access_denied'});
+ const oauth={denyConsent:async()=>({headers}),beginUpstream:async()=>{throw Error('must not start upstream')}};
+ const r=await authHandler(new Request(ORIGIN+'/authorize',{method:'POST',body:new URLSearchParams({handle:'test-handle',decision:'deny'})}),{...e,OAUTH_PROVIDER:oauth});
+ assert.equal(r.status,303);
+ assert.equal(new URL(r.headers.get('Location')).origin,'https://chatgpt.com');
+});
+test('failed or replayed consent reports stage without exposing secrets',async()=>{
+ const oauth={approveConsent:async()=>{throw Error('sensitive test secret');},beginUpstream:async()=>{throw Error('must not start upstream')}};
+ const r=await authHandler(new Request(ORIGIN+'/authorize',{method:'POST',body:new URLSearchParams({handle:'test-handle',decision:'approve'})}),{...e,OAUTH_PROVIDER:oauth});
+ assert.equal(r.status,400);
+ const body=await r.text();assert.match(body,/approve_consent/);assert.doesNotMatch(body,/sensitive test secret|test-handle/);
+});
+
+function callbackFixture(){
+ let grants=0;
+ const oauth={finishUpstream:async()=>({request:client,data:{verifier:'a'.repeat(64)},headers:new Headers()}),completeAuthorization:async(opts)=>{grants++;assert.equal(opts.userId,'6209829');assert.deepEqual(opts.props,{ownerId:6209829});assert.deepEqual(opts.scope,['sports:read']);return {redirectTo:'https://chatgpt.com/connector_platform_oauth_redirect?code=downstream-test'};}};
+ return {env:{...e,OAUTH_PROVIDER:oauth},grants:()=>grants,request:()=>new Request(ORIGIN+'/callback?code=upstream-test&state=upstream-state')};
+}
+test('GitHub identity exchange succeeds with explicit form encoding and trimmed credentials',async()=>{
+ const fixture=callbackFixture();let calls=0;
+ const result=await authHandler(fixture.request(),{...fixture.env,SPORTS_GITHUB_CLIENT_ID:' test-id ',SPORTS_GITHUB_CLIENT_SECRET:'test-secret\n'},async(url,init)=>{
+  calls++;
+  assert.equal(init.redirect,'manual');
+  if(calls===1){
+   assert.equal(url,'https://github.com/login/oauth/access_token');
+   assert.equal(init.method,'POST');
+   assert.equal(init.headers['Content-Type'],'application/x-www-form-urlencoded');
+   assert.equal(typeof init.body,'string');
+   const fields=new URLSearchParams(init.body);
+   assert.equal(fields.get('client_id'),'test-id');assert.equal(fields.get('client_secret'),'test-secret');
+   assert.equal(fields.get('redirect_uri'),ORIGIN+'/callback');assert.equal(fields.get('code'),'upstream-test');assert.equal(fields.get('code_verifier'),'a'.repeat(64));
+   return Response.json({access_token:'github-test-token'});
+  }
+  assert.equal(url,'https://api.github.com/user');assert.equal(init.headers.Authorization,'Bearer github-test-token');
+  return Response.json({id:6209829,login:'iLoreto'});
+ });
+ assert.equal(result.status,302);assert.equal(new URL(result.headers.get('Location')).origin,'https://chatgpt.com');
+ assert.equal(calls,2);assert.equal(fixture.grants(),1);
+});
+test('GitHub HTTP 200 OAuth error is distinguished and never grants access',async()=>{
+ for(const error of ['incorrect_client_credentials','redirect_uri_mismatch','bad_verification_code','unverified_user_email','secret-should-not-leak']){
+  const fixture=callbackFixture();let calls=0;
+  const result=await authHandler(fixture.request(),fixture.env,async()=>{calls++;return Response.json({error,error_description:'sensitive payload'});});
+  assert.equal(result.status,400);const body=await result.text();assert.match(body,/github_token_exchange/);
+  assert.ok(body.includes(error==='secret-should-not-leak'?'unknown_oauth_error':error));
+  assert.doesNotMatch(body,/secret-should-not-leak|sensitive payload|test-secret/);assert.equal(calls,1);assert.equal(fixture.grants(),0);
+ }
+});
+test('GitHub profile HTTP failure and wrong owner do not issue grants',async()=>{
+ for(const profile of [Response.json({message:'sensitive upstream data'},{status:401}),Response.json({id:1234,login:'other'})]){
+  const fixture=callbackFixture();let calls=0;
+  const r=await authHandler(fixture.request(),fixture.env,async()=>++calls===1?Response.json({access_token:'test-token'}):profile,()=> 'https://chatgpt.com/connector_platform_oauth_redirect?error=access_denied');
+  assert.equal(fixture.grants(),0);assert.equal(calls,2);
+  if(profile.status===401){assert.equal(r.status,400);const body=await r.text();assert.match(body,/github_profile: http_401/);assert.doesNotMatch(body,/sensitive upstream data/);}
+  else{assert.equal(r.status,302);assert.equal(new URL(r.headers.get('Location')).searchParams.get('error'),'access_denied');}
+ }
+});
+test('token exchange network failure and malformed JSON fail closed',async()=>{
+ for(const [fetcher,reason] of [[async()=>{throw Error('secret network detail');},'network_error'],[async()=>new Response('private text'),'invalid_json']]){
+  await assert.rejects(upstreamIdentity('code','verifier',e,fetcher),err=>err.stage==='github_token_exchange'&&err.reason===reason&&!err.message.includes('secret'));
+ }
+});
+
+test('GitHub credential-bearing requests never follow upstream redirects',async()=>{
+ for(const status of [301,302,303,307,308]){
+  for(const at of ['token','profile']){
+   let calls=0;
+   const fetcher=async(url,init)=>{
+    calls++;
+    assert.equal(init.redirect,'manual');
+    if(at==='profile'&&calls===1)return Response.json({access_token:'dummy-token'});
+    return new Response(null,{status,headers:{Location:'https://untrusted.example/collect'}});
+   };
+   await assert.rejects(upstreamIdentity('dummy-code','dummy-verifier',e,fetcher),err=>err.stage===(at==='token'?'github_token_exchange':'github_profile')&&err.reason==='unexpected_redirect');
+   assert.equal(calls,at==='token'?1:2);
+  }
+ }
+});
+test('safe fetch exception diagnostics distinguish runtime errors and timeouts',async()=>{
+ for(const [error,reason] of [[new TypeError('private detail'),'fetch_type_error'],[new DOMException('private detail','TimeoutError'),'request_timeout']]){
+  await assert.rejects(upstreamIdentity('dummy-code','dummy-verifier',e,async()=>{throw error;}),err=>err.reason===reason&&!err.message.includes('private detail'));
+ }
+});
