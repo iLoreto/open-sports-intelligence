@@ -244,3 +244,52 @@ test('offline recovery fails closed if repaired cooldown is not persisted',async
  assert.equal(data.has(manifestKey),false);
  assert.equal([...data.keys()].some(key=>key.startsWith('snapshots/')),false);
 });
+
+test('Sports Radar private MoneyPuck gateway lists and routes only authorized read-only tools',async t=>{
+ const {handleMcp:gateway}=await import('../web/worker/mcp.ts');
+ const {callInternalTool}=await import('../moneypuck-mcp/index.ts');
+ const {bucket}=memoryBucket();
+ // Fresh fixture at current runtime date, not a production data assertion.
+ await harvest(bucket,fixtureFetch([]),new Date());
+ const token='test-only-owner-secret-0123456789abcdef';
+ const routed:string[]=[];
+ const env={MONEYPUCK_GATEWAY_ACCESS:'enabled',MONEYPUCK_GATEWAY_TOKEN:token,
+  MONEYPUCK_MCP:{callTool:async(name:string,args:Record<string,unknown>)=>{routed.push(name);return callInternalTool(bucket,name,args);}}};
+ const blocked=t.mock.method(globalThis,'fetch',async()=>{throw Error('No upstream calls');});
+ const invoke=async(method:string,params:Record<string,unknown>={},auth?:string,e=env)=>{
+  const request=new Request('https://radar.example/mcp',{method:'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+auth}:{})},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+  return (await (await gateway(request,fetch,e)).json()) as any;
+ };
+ assert.equal((await invoke('tools/list')).result.tools.length,7);
+ assert.equal((await invoke('tools/list',{},'wrong')).result.tools.length,7);
+ assert.equal((await invoke('tools/list',{},token,{...env,MONEYPUCK_GATEWAY_ACCESS:'disabled'})).result.tools.length,7);
+ assert.equal((await invoke('tools/list',{},token,{...env,MONEYPUCK_GATEWAY_TOKEN:''})).result.tools.length,7);
+ const all=(await invoke('tools/list',{},token)).result.tools;
+ assert.equal(all.length,17);assert.equal(new Set(all.map((x:any)=>x.name)).size,17);
+ assert.ok(all.every((x:any)=>x.annotations.readOnlyHint));
+ const args={name:'moneypuck_get_expected_goals',arguments:{team:'BOS'}};
+ assert.ok((await invoke('tools/call',args)).error);
+ assert.ok((await invoke('tools/call',{...args,name:'moneypuck_not_a_tool'},token)).error);
+ assert.equal((await invoke('tools/call',{...args,arguments:{team:'BOS',url:'https://example.com'}},token)).result.isError,true);
+ assert.equal(routed.length,0);
+ const response=await invoke('tools/call',args,token);
+ assert.equal(response.result.isError,false);
+ const data=JSON.parse(response.result.content[0].text);
+ assert.equal(data.attribution,'Data: MoneyPuck.com');assert.equal(data.rows[0].xgShare,0.6);
+ assert.equal(data.stale,false);assert.deepEqual(routed,['get_expected_goals']);
+ const status=await invoke('tools/call',{name:'moneypuck_get_dataset_status'},token);
+ assert.equal(status.result.isError,false);
+ const failure=await invoke('tools/call',args,token,{...env,MONEYPUCK_MCP:{callTool:async()=>{throw Error('binding unavailable');}}});
+ assert.equal(failure.result.isError,true);
+ assert.equal(blocked.mock.callCount(),0);
+ assert.equal((await handleMcp(req('tools/list'),{DATASETS:bucket,PUBLIC_ACCESS:'disabled'})).status,503);
+});
+test('private provider RPC allows stale status but rejects stale analytics',async()=>{
+ const {callInternalTool}=await import('../moneypuck-mcp/index.ts');
+ const {bucket}=memoryBucket();await harvest(bucket,fixtureFetch([]),new Date(),'offline-import');
+ const status=JSON.parse(await callInternalTool(bucket,'get_dataset_status',{}));
+ assert.equal(status.isError,false);assert.equal(JSON.parse(status.content[0].text).stale,true);
+ const xg=JSON.parse(await callInternalTool(bucket,'get_expected_goals',{team:'BOS'}));
+ assert.equal(xg.isError,true);assert.equal(JSON.parse(xg.content[0].text).stale,true);
+ assert.equal(JSON.parse(await callInternalTool(bucket,'not_a_tool',{})).isError,true);
+});

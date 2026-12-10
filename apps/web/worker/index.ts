@@ -1,10 +1,10 @@
-import { handleMcp } from './mcp.ts';
+import { handleMcp, type MoneyPuckGateway } from './mcp.ts';
 import { handleDeepDive } from './deep-dive.ts';
 import { espnScoreValue as scoreValue, espnTeamSports, getMatchupAnalysis, type EspnScore, type EspnTeamSport } from './matchup-analysis.ts';
 import { getNationsScoreboard } from './nations-scoreboard.ts';
 import { moneyPuckComparison } from './moneypuck.ts';
 import { sharedScan, uncachedScan, type ScanSnapshot, type ScanDatabase } from './scan-cache.ts';
-interface Environment { ASSETS: { fetch(request: Request): Promise<Response> }; DB?: ScanDatabase; DEEP_DIVE_ACCESS?: string; DEEP_DIVE_ENTITLEMENTS?: { fetch(request: Request): Promise<Response> } }
+interface Environment extends MoneyPuckGateway { ASSETS: { fetch(request: Request): Promise<Response> }; DB?: ScanDatabase; DEEP_DIVE_ACCESS?: string; DEEP_DIVE_ENTITLEMENTS?: { fetch(request: Request): Promise<Response> } }
 type Team = { id: number; full_name: string };
 type Game = { id: number; date: string; status: string; home_team: Team; visitor_team: Team; home_team_score: number; visitor_team_score: number };
 const NBA_TEAMS: Team[] = [{"id":1,"full_name":"Atlanta Hawks"},{"id":2,"full_name":"Boston Celtics"},{"id":3,"full_name":"Brooklyn Nets"},{"id":4,"full_name":"Charlotte Hornets"},{"id":5,"full_name":"Chicago Bulls"},{"id":6,"full_name":"Cleveland Cavaliers"},{"id":7,"full_name":"Dallas Mavericks"},{"id":8,"full_name":"Denver Nuggets"},{"id":9,"full_name":"Detroit Pistons"},{"id":10,"full_name":"Golden State Warriors"},{"id":11,"full_name":"Houston Rockets"},{"id":12,"full_name":"Indiana Pacers"},{"id":13,"full_name":"LA Clippers"},{"id":14,"full_name":"Los Angeles Lakers"},{"id":15,"full_name":"Memphis Grizzlies"},{"id":16,"full_name":"Miami Heat"},{"id":17,"full_name":"Milwaukee Bucks"},{"id":18,"full_name":"Minnesota Timberwolves"},{"id":19,"full_name":"New Orleans Pelicans"},{"id":20,"full_name":"New York Knicks"},{"id":21,"full_name":"Oklahoma City Thunder"},{"id":22,"full_name":"Orlando Magic"},{"id":23,"full_name":"Philadelphia 76ers"},{"id":24,"full_name":"Phoenix Suns"},{"id":25,"full_name":"Portland Trail Blazers"},{"id":26,"full_name":"Sacramento Kings"},{"id":27,"full_name":"San Antonio Spurs"},{"id":28,"full_name":"Toronto Raptors"},{"id":29,"full_name":"Utah Jazz"},{"id":30,"full_name":"Washington Wizards"}];
@@ -81,7 +81,7 @@ function summarize(games: Game[], id: number, sample: number) {
 export default {
   async fetch(request: Request, env: Environment): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === '/mcp') return handleMcp(request);
+    if (url.pathname === '/mcp') return handleMcp(request,fetch,env);
     if (url.pathname === '/api/live-monitor/scores') {
       if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
       const day = url.searchParams.get('date') || new Date().toISOString().slice(0, 10).replace(/-/g, '');
