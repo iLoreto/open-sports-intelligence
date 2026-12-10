@@ -70,3 +70,16 @@ test('MCP disabled by default; enabled protocol lists only read-only tools',asyn
  const response=await handleMcp(req('tools/call',{name:'get_dataset_status',arguments:{}}),env);
  assert.equal((await response.json() as any).result.isError,true);
 });
+
+test('release verifier checks all cached data and rejects corrupt or stale snapshots',async()=>{
+ const {verifySnapshot}=await import('./verify-snapshot.ts');
+ const {bucket,data}=memoryBucket();const m=await harvest(bucket,fixtureFetch([]),now);
+ const verified=await verifySnapshot(bucket,now.valueOf());
+ assert.equal(verified.toolsChecked.length,7);
+ assert.equal(verified.counts.skaters,300);
+ await assert.rejects(verifySnapshot(bucket,now.valueOf()+37*3600000),/stale/);
+ const key=m.prefix+'/teams.json';
+ const changed=JSON.parse(data.get(key)!);changed[0].xGoalsFor=999;
+ data.set(key,JSON.stringify(changed));
+ await assert.rejects(verifySnapshot(bucket,now.valueOf()),/Projected rows differ/);
+});

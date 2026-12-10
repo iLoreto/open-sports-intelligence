@@ -22,3 +22,16 @@ From apps/web, use the installed Wrangler CLI:
 
 ## Test
 Run node --experimental-strip-types --test apps/moneypuck-core/integration.test.ts at repository root. CI runs tests and Worker typecheck; no automatic deployment.
+
+## SP0 private release procedure (#162)
+
+Owner reported no MoneyPuck Cloudflare infrastructure on December 9, 2026. Source presence is not proof of deployment. The private release workflow (.github/workflows/moneypuck-release.yml) runs fixture tests and dry-run bundles on relevant PRs; it never deploys on push or PR. After green CI, independent R2 review and owner-approved merge:
+
+1. Confirm permitted use of MoneyPuck CSVs (see #123), verify the three current-season file URLs/schema with an authorized sample, check Worker plan limits and confirm no duplicate harvester. Do not proceed without these checks. The provider permits non-commercial use with attribution; contact the provider for other purposes.
+2. Configure GitHub environment `moneypuck-private` with owner approval rules and scoped secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (Workers scripts/schedules and R2 access for this account only). Never commit credentials or make the bucket public.
+3. The owner runs **MoneyPuck private release** from main, chooses `bootstrap` only if the bucket does not exist (otherwise `redeploy`), and enters `APPROVE-PRIVATE-MONEYPUCK` to confirm the preceding checks and private deployment. The job verifies the private config, creates the bucket only in bootstrap, deploys both Workers and checks the cron through Cloudflare. Do not rerun bootstrap after bucket creation; use redeploy if the first deployment failed partway.
+4. After the first scheduled run at 12:00 UTC, run the same workflow with `verify`. It checks the actual remote manifest freshness, source URLs, raw and projected data sizes/counts/content, and all seven cached analytics queries against the same pinned snapshot. It does not fetch MoneyPuck again. If no manifest exists or any validation fails, inspect harvester logs and correct the problem before declaring it operational. The verify job checks the query layer, not a deployed public MCP transport.
+5. Record the workflow run URL, successful harvest timestamp, counts, cron evidence, runtime resource usage and remaining risks in #162. Review R2 public-access settings and retain previous snapshots. For rollback, use Cloudflare Worker version history with owner approval; disable the cron if necessary rather than deleting the last good snapshot. A failed harvest must not replace the manifest.
+6. Public MCP activation, authentication/rate limits, live MCP protocol smoke testing, installed ChatGPT acceptance and API/MCP parity (#128) are separate owner-approved release gates. This workflow deliberately deploys with PUBLIC_ACCESS disabled and no public route. Do not close #162 on private deployment alone.
+
+Reference: https://developers.cloudflare.com/workers/wrangler/commands/r2/ and https://moneypuck.com/data.htm.
