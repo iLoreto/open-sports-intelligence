@@ -1,12 +1,7 @@
 import { tools as moneyPuckTools } from '../../moneypuck-mcp/index.ts';
 // Stateless Streamable HTTP MCP adapter (2025-11-25 and compatible legacy versions).
 // Authenticated read-only sports data. Never proxy caller-supplied URLs, credentials or headers.
-const leagues: Record<string, string> = {
-  nba: 'basketball/nba', wnba: 'basketball/wnba', nfl: 'football/nfl',
-  nhl: 'hockey/nhl', mlb: 'baseball/mlb', atp: 'tennis/atp', wta: 'tennis/wta',
-  epl: 'soccer/eng.1', champions: 'soccer/uefa.champions',
-  seriea: 'soccer/ita.1', laliga: 'soccer/esp.1', ufc: 'mma/ufc'
-};
+import { espnLeagues as leagues, readEspn, readLimited } from '../../sports-mcp-core/espn-service.ts';
 const league = { type: 'string', enum: Object.keys(leagues), description: 'ESPN league identifier' };
 const date = { type: 'string', pattern: '^[0-9]{8}$', description: 'Schedule date YYYYMMDD (league-local date)' };
 const id = { type: 'string', pattern: '^[0-9]{1,12}$', description: 'ESPN numeric identifier' };
@@ -61,29 +56,6 @@ function rpcResult(id: unknown, result: unknown) {
 function result(value: unknown, isError = false) {
   return { content: [{ type: 'text', text: JSON.stringify(value) }], isError };
 }
-function validDate(value: unknown): value is string {
-  if (typeof value !== 'string' || !/^\d{8}$/.test(value)) return false;
-  const iso = value.slice(0, 4) + '-' + value.slice(4, 6) + '-' + value.slice(6);
-  const d = new Date(iso + 'T00:00:00Z');
-  return Number.isFinite(d.valueOf()) && d.toISOString().slice(0, 10) === iso;
-}
-function numericId(value: unknown): value is string { return typeof value === 'string' && /^\d{1,12}$/.test(value); }
-async function readLimited(stream: ReadableStream<Uint8Array> | null, max: number): Promise<string> {
-  if (!stream) return '';
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let size = 0, text = '';
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > max) { await reader.cancel(); throw new Error('Payload exceeds size limit'); }
-      text += decoder.decode(value, { stream: true });
-    }
-    return text + decoder.decode();
-  } finally { reader.releaseLock(); }
-}
 async function call(name: string, args: Record<string, unknown>, fetcher: typeof fetch) {
   const definition = tools.find(t => t.name === name);
   if (!definition) throw new Error('Unknown tool');
@@ -92,36 +64,10 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
     return result({ error: 'Invalid tool arguments' }, true);
   if (name === 'get_health') return result({ status: 'ok', transport: 'streamable-http', provider: 'ESPN public JSON', leagues: Object.keys(leagues), upstreamChecked: false });
   if (typeof args.league !== 'string' || !Object.hasOwn(leagues, args.league)) return result({ error: 'Unsupported league' }, true);
-  const path = leagues[args.league];
-  const base = 'https://site.api.espn.com/apis/site/v2/sports/' + path;
-  let url: string;
-  switch (name) {
-    case 'get_scoreboard': case 'get_schedule':
-      if (!validDate(args.date)) return result({ error: 'Invalid YYYYMMDD date' }, true);
-      url = base + '/scoreboard?dates=' + args.date + '&limit=100'; break;
-    case 'get_game_stats':
-      if (!numericId(args.eventId)) return result({ error: 'Invalid event ID' }, true);
-      url = base + '/summary?event=' + args.eventId; break;
-    case 'get_team_stats':
-      if (!numericId(args.teamId)) return result({ error: 'Invalid team ID' }, true);
-      url = base + '/teams/' + args.teamId; break;
-    case 'get_injuries': url = base + '/injuries'; break;
-    case 'get_standings': url = 'https://site.api.espn.com/apis/v2/sports/' + path + '/standings'; break;
-    default: throw new Error('Unknown tool');
-  }
-  const fetchedAt = new Date().toISOString();
-  try {
-    const response = await fetcher(url, { headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(12000) });
-    if (!response.ok) return result({ error: 'ESPN HTTP ' + response.status, source: url, fetchedAt }, true);
-    const data: unknown = JSON.parse(await readLimited(response.body, 512 * 1024));
-    if (!isObject(data) || data.error || data.errors) return result({ error: 'Unexpected ESPN response', source: url, fetchedAt }, true);
-    if ((name === 'get_scoreboard' || name === 'get_schedule') && !Array.isArray(data.events))
-      return result({ error: 'ESPN scoreboard schema missing events', source: url, fetchedAt }, true);
-    return result({ source: url, fetchedAt, coverage: 'Provider-reported; completeness not guaranteed. Empty events do not prove no matches.', data });
-  } catch {
-    return result({ error: 'ESPN unavailable, invalid JSON, or response exceeds size limit', source: url, fetchedAt }, true);
-  }
+  const response = await readEspn(name, args, fetcher);
+  return result(response.value, !response.ok);
 }
+
 export async function handleMcp(request: Request, fetcher: typeof fetch = fetch, env:MoneyPuckGateway={},ownerAuthorized=false): Promise<Response> {
   if(ownerAuthorized!==true)return rpcError(null,-32600,'Authentication required',401);
   const origin = request.headers.get('Origin');

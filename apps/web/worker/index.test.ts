@@ -540,3 +540,101 @@ test('historical favorite uses verified evidence and is symmetric when teams are
  assert.ok(assessMatchup([a,b],h,{...opts,soccer:true}).risks.some(r=>r.includes('draw is possible')));
  assert.ok(assessMatchup([a,b],{...h,leftWins:0,rightWins:4},opts).risks.some(r=>r.includes('Beta leads on head-to-head')));
 });
+
+
+// #116/#117: actual web and authorized MCP handlers, not two copies of a fixture adapter.
+test('shared ESPN scoreboard preserves frozen event parity for NBA and NHL and web soccer alias', async t => {
+  const paths = ['basketball/nba','hockey/nhl','soccer/uefa.nations'];
+  const events = [{id:'101',status:{type:{state:'pre'}}},{id:'102',status:{type:{state:'in'}},competitions:[{competitors:[{team:{id:'1'},score:'3'}]}]},{id:'103',status:{type:{state:'post',completed:true}}}];
+  const upstream=t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=new URL(String(input));
+    assert.equal(url.origin,'https://site.api.espn.com');
+    assert.equal(url.search,'?dates=20261209&limit=100');
+    assert.ok(paths.some(p=>url.pathname.endsWith('/'+p+'/scoreboard')));
+    assert.equal(init?.redirect,'manual');
+    return Response.json({events});
+  });
+  const web=await worker.fetch(request('/api/live-monitor/scores?date=20261209'),{ASSETS:assets});
+  assert.equal(web.status,200);
+  const data=(await web.json() as any);
+  assert.deepEqual(data.sources.map((x:any)=>x.league),['nba','nhl','soccer']);
+  assert.match(data.sources[2].source,/soccer\/uefa\.nations\/scoreboard/);
+  for(const league of ['nba','nhl']){
+    const source=data.sources.find((x:any)=>x.league===league);
+    for(const name of ['get_scoreboard','get_schedule']){
+      const response=await mcpRequest('tools/call',{name,arguments:{league,date:'20261209'}});
+      const r=(await response.json() as any).result;
+      assert.equal(r.isError,false);
+      const value=JSON.parse(r.content[0].text);
+      assert.deepEqual(source.events,value.data.events);
+      assert.equal(source.source,value.source);
+      assert.equal(source.coverage,value.coverage);
+      assert.ok(Number.isFinite(Date.parse(source.fetchedAt)));
+      assert.ok(Number.isFinite(Date.parse(value.fetchedAt)));
+    }
+  }
+  assert.equal(upstream.mock.callCount(),7);
+});
+test('shared scoreboard contract covers all twelve advertised MCP leagues',async t=>{
+  const leagues={nba:'basketball/nba',wnba:'basketball/wnba',nfl:'football/nfl',nhl:'hockey/nhl',mlb:'baseball/mlb',atp:'tennis/atp',wta:'tennis/wta',epl:'soccer/eng.1',champions:'soccer/uefa.champions',seriea:'soccer/ita.1',laliga:'soccer/esp.1',ufc:'mma/ufc'};
+  let expected='';
+  const mock=t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL)=>{
+    assert.equal(String(input),expected);return Response.json({events:[]});
+  });
+  for(const [league,path] of Object.entries(leagues)){
+    expected='https://site.api.espn.com/apis/site/v2/sports/'+path+'/scoreboard?dates=20261209&limit=100';
+    for(const name of ['get_scoreboard','get_schedule']){
+      const response=await mcpRequest('tools/call',{name,arguments:{league,date:'20261209'}});
+      const r=(await response.json() as any).result;
+      assert.equal(r.isError,false);
+      const value=JSON.parse(r.content[0].text);
+      assert.deepEqual(value.data.events,[]);assert.equal(value.source,expected);
+      assert.match(value.coverage,/Empty events do not prove no matches/);
+    }
+  }
+  assert.equal(mock.mock.callCount(),24);
+});
+test('shared read failures retain per-league partial coverage and matching MCP error',async t=>{
+  const mock=t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL)=>{
+    const url=String(input);
+    if(url.includes('/hockey/nhl/'))return new Response('busy',{status:429});
+    if(url.includes('/soccer/'))return Response.json({invalid:true});
+    return Response.json({events:[]});
+  });
+  const web=await worker.fetch(request('/api/live-monitor/scores?date=20261209'),{ASSETS:assets});
+  assert.equal(web.status,200);const body=(await web.json() as any);
+  assert.equal(body.sources[0].error,null);
+  assert.equal(body.sources[1].error,'ESPN HTTP 429');
+  assert.equal(body.sources[2].error,'ESPN scoreboard schema missing events');
+  const mcp=await mcpRequest('tools/call',{name:'get_scoreboard',arguments:{league:'nhl',date:'20261209'}});
+  const r=(await mcp.json() as any).result;assert.equal(r.isError,true);
+  assert.equal(JSON.parse(r.content[0].text).error,body.sources[1].error);
+  assert.equal(mock.mock.callCount(),4);
+});
+test('shared provider rejects invalid dates without fetch and keeps internal Nations alias private',async t=>{
+  const mock=t.mock.method(globalThis,'fetch',async()=>{throw Error('Must not fetch')});
+  for(const date of ['20260230','20261301','2026120x']){
+    assert.equal((await worker.fetch(request('/api/live-monitor/scores?date='+date),{ASSETS:assets})).status,400);
+    const r=await mcpRequest('tools/call',{name:'get_scoreboard',arguments:{league:'nba',date}});
+    assert.equal((await r.json() as any).result.isError,true);
+  }
+  const hidden=await mcpRequest('tools/call',{name:'get_scoreboard',arguments:{league:'nations',date:'20261209'}});
+  assert.equal((await hidden.json() as any).result.isError,true);
+  assert.equal(mock.mock.callCount(),0);
+});
+test('shared provider fails closed for oversized or invalid JSON and total monitor failure',async t=>{
+  let mode='oversize';
+  t.mock.method(globalThis,'fetch',async()=>mode==='oversize'
+    ? new Response(JSON.stringify({events:[],padding:'x'.repeat(512*1024)}))
+    : new Response('{broken'));
+  for(const kind of ['oversize','invalid']){
+    mode=kind;
+    const web=await worker.fetch(request('/api/live-monitor/scores?date=20261209'),{ASSETS:assets});
+    assert.equal(web.status,502);
+    const body=(await web.json() as any);
+    assert.ok(body.sources.every((x:any)=>x.error&&x.events.length===0));
+    const mcp=await mcpRequest('tools/call',{name:'get_scoreboard',arguments:{league:'nba',date:'20261209'}});
+    const r=(await mcp.json() as any).result;assert.equal(r.isError,true);
+    assert.equal(JSON.parse(r.content[0].text).error,body.sources[0].error);
+  }
+});
