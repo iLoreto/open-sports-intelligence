@@ -8,7 +8,9 @@ const limit={type:'integer',minimum:1,maximum:50};
 function tool(name:string,description:string,properties:Record<string,unknown>,required:string[]){
  return {name,description,inputSchema:{type:'object',properties,required,additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}};
 }
-const lineId={type:'string',pattern:'^[0-9]{1,32}
+const lineId={type:'string',pattern:'^[0-9]{1,32}$'};
+const minMinutes={type:'number',minimum:0,maximum:10000};
+const tools=[
  tool('get_dataset_status','Last successful MoneyPuck snapshot, season and freshness.',{},[]),
  tool('get_team_stats','Season-to-date NHL team metrics from cached MoneyPuck data.',{team,situation},['team']),
  tool('get_expected_goals','Five-on-five team xG share, xGF and xGA per 60.',{team},['team']),
