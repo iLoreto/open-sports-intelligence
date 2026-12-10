@@ -149,7 +149,14 @@ export async function handleMcp(request: Request, fetcher: typeof fetch = fetch,
       instructions: authorized(env,ownerAuthorized)?'Read-only ESPN and cached MoneyPuck sports research. Credit MoneyPuck.com, report snapshot time and stale status. Historical lines are not confirmed lineups. Never infer missing live stats.':'Read-only ESPN sports research. Report source and retrieval time; never infer missing scores or complete coverage.' });
   }
   if (method === 'ping') return rpcResult(requestId, {});
-  if (method === 'tools/list') return rpcResult(requestId, { tools: authorized(env,ownerAuthorized)?[...tools,...privateTools]:tools });
+  if (method === 'tools/list') {
+    const listed = authorized(env,ownerAuthorized)?[...tools,...privateTools]:tools;
+    // OpenAI tool-level auth declaration matches the mandatory OAuth transport.
+    // No anonymous scheme; no change to authorization or provider dispatch.
+    return rpcResult(requestId, { tools: listed.map(definition=>({
+      ...definition, _meta: { securitySchemes: [{type:'oauth2',scopes:['sports:read']}] }
+    })) });
+  }
   if (method === 'tools/call') {
     if(typeof params.name==='string'&&privateTools.some(t=>t.name===params.name)){
       if(!authorized(env,ownerAuthorized))return rpcError(requestId,-32601,'Unknown tool or invalid arguments');
