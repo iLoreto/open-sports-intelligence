@@ -197,3 +197,14 @@ test('offline recovery rejects absent or wrong-season staging without publishing
  await assert.rejects(recoverInitial(bucket,async()=>{},now),/season mismatch/);
  assert.equal(data.has(manifestKey),false);
 });
+test('offline recovery rejects empty and malformed staging without publishing or fetching',async t=>{
+ const {recoverInitial,recoveryKey}=await import('../moneypuck-harvester/seed.ts');
+ const {bucket,data}=memoryBucket();
+ const blocked=t.mock.method(globalThis,'fetch',async()=>{throw Error('No upstream calls');});
+ for(const raw of ['',' \n\t','{']){
+  data.set(recoveryKey,raw);
+  await assert.rejects(recoverInitial(bucket,async()=>{},now),raw.trim()?/not valid JSON.*restage/:/is empty.*non-empty/);
+  assert.deepEqual([...data.keys()],[recoveryKey]);
+ }
+ assert.equal(blocked.mock.callCount(),0);
+});

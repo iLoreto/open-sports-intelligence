@@ -29,7 +29,10 @@ export async function recoverInitial(bucket:WriteBucket,assertNoHarvester:()=>Pr
   if(!object)throw Error('Missing '+recoveryKey);
   const raw=await object.text();
   if(new TextEncoder().encode(raw).byteLength>90*1024*1024)throw Error('Recovery bundle exceeds size limit');
-  const bundle=JSON.parse(raw);
+  if(!raw.trim())throw Error('Recovery bundle '+recoveryKey+' is empty; stage a non-empty UTF-8 JSON bundle in the private R2 bucket');
+  let bundle;
+  try{bundle=JSON.parse(raw);}
+  catch{throw Error('Recovery bundle '+recoveryKey+' is not valid JSON; check and restage the private R2 object');}
   if(bundle?.version!==1||bundle.season!==season||!bundle.datasets||typeof bundle.datasets!=='object'||Array.isArray(bundle.datasets)||Object.keys(bundle.datasets).length!==kinds.length)throw Error('Invalid recovery bundle or season');
   const files=new Map<string,string>();
   for(const kind of kinds){
