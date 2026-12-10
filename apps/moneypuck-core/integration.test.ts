@@ -216,3 +216,31 @@ test('direct recovery rejects empty or missing fourth CSV before writing any sna
  assert.equal(data.get(attemptKey),attempt);
  assert.equal([...data.keys()].some(key=>key.startsWith('snapshots/')),false);
 });
+
+test('offline recovery repairs missing, empty and malformed attempt markers without provider calls',async t=>{
+ const {recoverInitial}=await import('../moneypuck-harvester/seed.ts');
+ const blocked=t.mock.method(globalThis,'fetch',async()=>{throw Error('No upstream calls');});
+ for(const prior of [undefined,'','not JSON','{"attemptedAt":"invalid"}']){
+  const {bucket,data}=memoryBucket();
+  const datasets={...csvs};
+  for(const kind of ['skaters','goalies'] as const)datasets[kind]=csvs[kind].split('\n').map((row,i)=>row+','+(i?'2026':'season')).join('\n');
+  for(const [kind,csv] of Object.entries(datasets))data.set(kind+'.csv',csv);
+  if(prior!==undefined)data.set(attemptKey,prior);
+  await recoverInitial(bucket,async()=>{},now);
+  assert.equal(JSON.parse(data.get(attemptKey)!).attemptedAt,now.toISOString());
+  assert.equal(await harvestIfDue(bucket,fixtureFetch([]),new Date(+now+3600000)),null);
+  assert.equal((await query(bucket,'get_dataset_status',{},+now)).stale,true);
+ }
+ assert.equal(blocked.mock.callCount(),0);
+});
+test('offline recovery fails closed if repaired cooldown is not persisted',async()=>{
+ const {recoverInitial}=await import('../moneypuck-harvester/seed.ts');
+ const {bucket,data}=memoryBucket();
+ const datasets={...csvs};
+ for(const kind of ['skaters','goalies'] as const)datasets[kind]=csvs[kind].split('\n').map((row,i)=>row+','+(i?'2026':'season')).join('\n');
+ for(const [kind,csv] of Object.entries(datasets))data.set(kind+'.csv',csv);
+ const faulty:WriteBucket={get:bucket.get,put:async(key,value)=>{if(key!==attemptKey)await bucket.put(key,value);}};
+ await assert.rejects(recoverInitial(faulty,async()=>{},now),/cooldown marker write verification failed/);
+ assert.equal(data.has(manifestKey),false);
+ assert.equal([...data.keys()].some(key=>key.startsWith('snapshots/')),false);
+});

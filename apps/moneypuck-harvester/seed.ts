@@ -1,4 +1,4 @@
-import { harvest, harvestIfDue } from './index.ts';
+import { harvest, harvestIfDue, attemptKey } from './index.ts';
 import { readManifest, manifestKey, kinds, sourceUrl, seasonFor, parseCsv, projectCsv, type WriteBucket } from '../moneypuck-core/data.ts';
 
 // Only an empty bucket may initiate a seed. The caller must prove that no
@@ -14,8 +14,25 @@ export async function seedInitial(bucket:WriteBucket,assertNoHarvester:()=>Promi
   return {status:'initialized',manifest};
 }
 
-// Operator-staged data is not a provider refresh. Keep the provider attempt
-// marker untouched; validate all CSVs before writing any snapshot.
+// Operator-staged data is not a provider refresh. Preserve a valid attempt
+// marker; if it was deleted or corrupted, restore a conservative cooldown
+// before publishing the first snapshot or enabling the scheduled Worker.
+async function ensureRecoveryCooldown(bucket:WriteBucket,now:Date){
+  if(!Number.isFinite(now.valueOf()))throw Error('Invalid recovery time');
+  const existing=await bucket.get(attemptKey);
+  if(existing){
+    // Read failures must propagate; only malformed contents are repairable.
+    const raw=await existing.text();
+    let prior:unknown;
+    try{prior=JSON.parse(raw)?.attemptedAt;}catch{}
+    if(typeof prior==='string'&&Number.isFinite(Date.parse(prior)))return;
+  }
+  const value=JSON.stringify({attemptedAt:now.toISOString()});
+  await bucket.put(attemptKey,value);
+  const stored=await bucket.get(attemptKey);
+  if(!stored||await stored.text()!==value)throw Error('Recovery cooldown marker write verification failed');
+}
+
 export async function recoverInitial(bucket:WriteBucket,assertNoHarvester:()=>Promise<void>,now=new Date()){
   if(await bucket.get(manifestKey)){
     const manifest=await readManifest(bucket);
@@ -41,6 +58,7 @@ export async function recoverInitial(bucket:WriteBucket,assertNoHarvester:()=>Pr
     try{projectCsv(csv,kind);}catch(error){throw Error('Recovery '+key+' validation failed: '+(error instanceof Error?error.message:'unknown error'));}
     files.set(sourceUrl(season,kind),csv);
   }
+  await ensureRecoveryCooldown(bucket,now);
   const offline:typeof fetch=async input=>{
     const csv=files.get(String(input));
     if(csv===undefined)throw Error('Unexpected offline source');
