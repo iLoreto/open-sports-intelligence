@@ -3,12 +3,12 @@
   "name": "open-sports-intelligence",
   "main": "./worker/index.ts",
   "keep_vars": true,
-  "vars": { "DEEP_DIVE_ACCESS": "free", "MONEYPUCK_GATEWAY_ACCESS": "disabled" },
+  "vars": { "DEEP_DIVE_ACCESS": "free", "MONEYPUCK_GATEWAY_ACCESS": "enabled" },
   "services": [{ "binding": "MONEYPUCK_MCP", "service": "moneypuck-mcp" }],
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["global_fetch_strictly_public"],
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
-  "previews": {},
+  "previews": { "vars": { "DEEP_DIVE_ACCESS": "free", "MONEYPUCK_GATEWAY_ACCESS": "disabled" } },
   "d1_databases": [
     {
       "binding": "DB",
