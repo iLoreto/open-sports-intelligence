@@ -251,35 +251,33 @@ test('Sports Radar private MoneyPuck gateway lists and routes only authorized re
  const {bucket}=memoryBucket();
  // Fresh fixture at current runtime date, not a production data assertion.
  await harvest(bucket,fixtureFetch([]),new Date());
- const token='test-only-owner-secret-0123456789abcdef';
  const routed:string[]=[];
- const env={MONEYPUCK_GATEWAY_ACCESS:'enabled',MONEYPUCK_GATEWAY_TOKEN:token,
+ const env={MONEYPUCK_GATEWAY_ACCESS:'enabled',
   MONEYPUCK_MCP:{callTool:async(name:string,args:Record<string,unknown>)=>{routed.push(name);return callInternalTool(bucket,name,args);}}};
  const blocked=t.mock.method(globalThis,'fetch',async()=>{throw Error('No upstream calls');});
- const invoke=async(method:string,params:Record<string,unknown>={},auth?:string,e=env)=>{
-  const request=new Request('https://radar.example/mcp',{method:'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+auth}:{})},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
-  return (await (await gateway(request,fetch,e)).json()) as any;
+ const invoke=async(method:string,params:Record<string,unknown>={},grant=false,e:import('../web/worker/mcp.ts').MoneyPuckGateway=env)=>{
+  const request=new Request('https://radar.example/mcp',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer forged-client-token','X-Owner-Id':'6209829'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+  return (await (await gateway(request,fetch,e,grant)).json()) as any;
  };
- assert.equal((await invoke('tools/list')).result.tools.length,7);
- assert.equal((await invoke('tools/list',{},'wrong')).result.tools.length,7);
- assert.equal((await invoke('tools/list',{},token,{...env,MONEYPUCK_GATEWAY_ACCESS:'disabled'})).result.tools.length,7);
- assert.equal((await invoke('tools/list',{},token,{...env,MONEYPUCK_GATEWAY_TOKEN:''})).result.tools.length,7);
- const all=(await invoke('tools/list',{},token)).result.tools;
+ assert.ok((await invoke('tools/list')).error);
+ assert.equal((await invoke('tools/list',{},true,{...env,MONEYPUCK_GATEWAY_ACCESS:'disabled'})).result.tools.length,7);
+ assert.equal((await invoke('tools/list',{},true,{...env,MONEYPUCK_MCP:undefined})).result.tools.length,7);
+ const all=(await invoke('tools/list',{},true)).result.tools;
  assert.equal(all.length,17);assert.equal(new Set(all.map((x:any)=>x.name)).size,17);
  assert.ok(all.every((x:any)=>x.annotations.readOnlyHint));
  const args={name:'moneypuck_get_expected_goals',arguments:{team:'BOS'}};
  assert.ok((await invoke('tools/call',args)).error);
- assert.ok((await invoke('tools/call',{...args,name:'moneypuck_not_a_tool'},token)).error);
- assert.equal((await invoke('tools/call',{...args,arguments:{team:'BOS',url:'https://example.com'}},token)).result.isError,true);
+ assert.ok((await invoke('tools/call',{...args,name:'moneypuck_not_a_tool'},true)).error);
+ assert.equal((await invoke('tools/call',{...args,arguments:{team:'BOS',url:'https://example.com'}},true)).result.isError,true);
  assert.equal(routed.length,0);
- const response=await invoke('tools/call',args,token);
+ const response=await invoke('tools/call',args,true);
  assert.equal(response.result.isError,false);
  const data=JSON.parse(response.result.content[0].text);
  assert.equal(data.attribution,'Data: MoneyPuck.com');assert.equal(data.rows[0].xgShare,0.6);
  assert.equal(data.stale,false);assert.deepEqual(routed,['get_expected_goals']);
- const status=await invoke('tools/call',{name:'moneypuck_get_dataset_status'},token);
+ const status=await invoke('tools/call',{name:'moneypuck_get_dataset_status'},true);
  assert.equal(status.result.isError,false);
- const failure=await invoke('tools/call',args,token,{...env,MONEYPUCK_MCP:{callTool:async()=>{throw Error('binding unavailable');}}});
+ const failure=await invoke('tools/call',args,true,{...env,MONEYPUCK_MCP:{callTool:async()=>{throw Error('binding unavailable');}}});
  assert.equal(failure.result.isError,true);
  assert.equal(blocked.mock.callCount(),0);
  assert.equal((await handleMcp(req('tools/list'),{DATASETS:bucket,PUBLIC_ACCESS:'disabled'})).status,503);

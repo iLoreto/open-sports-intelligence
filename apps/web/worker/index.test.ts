@@ -2,6 +2,7 @@ import { assessMatchup } from './deep-dive-forecast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from './index.ts';
+import { handleMcp } from './mcp.ts';
 
 const scoreboardGame = (state: 'in' | 'pre' | 'post', hoursFromNow = 2) => ({
   date: new Date(Date.now() + hoursFromNow * 3600000).toISOString(),
@@ -390,8 +391,8 @@ test('Analyze returns rankings, each team’s last five games, deduplicated head
 function mcpRequest(method: string, params: Record<string, unknown> = {}, options: { id?: number; origin?: string } = { id: 1 }) {
   const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' });
   if (options.origin) headers.set('Origin', options.origin);
-  return worker.fetch(new Request('https://example.test/mcp', { method: 'POST', headers,
-    body: JSON.stringify({ jsonrpc: '2.0', id: options.id, method, params }) }), { ASSETS: assets });
+  return handleMcp(new Request('https://example.test/mcp', { method: 'POST', headers,
+    body: JSON.stringify({ jsonrpc: '2.0', id: options.id, method, params }) }), fetch, {}, true);
 }
 test('MCP negotiates protocol, advertises read-only tools and acknowledges notifications', async () => {
   const init = await mcpRequest('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
@@ -402,7 +403,8 @@ test('MCP negotiates protocol, advertises read-only tools and acknowledges notif
   assert.ok(tools.some((t: any) => t.name === 'get_scoreboard'));
   assert.ok(tools.every((t: any) => t.annotations.readOnlyHint && !t.annotations.destructiveHint));
   assert.equal((await mcpRequest('notifications/initialized', {}, {})).status, 202);
-  assert.equal((await worker.fetch(request('/mcp'), { ASSETS: assets })).status, 405);
+  assert.equal((await handleMcp(request('/mcp'),fetch,{},true)).status,405);
+  assert.equal((await worker.fetch(request('/mcp'), { ASSETS: assets })).status,503);
 });
 test('MCP calls ESPN ATP and preserves provider data and provenance', async t => {
   const mock = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {

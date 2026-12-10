@@ -1,4 +1,5 @@
-import { handleMcp, type MoneyPuckGateway } from './mcp.ts';
+import type { MoneyPuckGateway } from './mcp.ts';
+import { configured, isSportsOAuthPath } from './sports-oauth-flow.mjs';
 import { handleDeepDive } from './deep-dive.ts';
 import { espnScoreValue as scoreValue, espnTeamSports, getMatchupAnalysis, type EspnScore, type EspnTeamSport } from './matchup-analysis.ts';
 import { getNationsScoreboard } from './nations-scoreboard.ts';
@@ -79,9 +80,15 @@ function summarize(games: Game[], id: number, sample: number) {
   return { games: rows.length, wins: rows.filter(r => r.win).length, losses: rows.filter(r => !r.win).length, pointsFor: avg('scored'), pointsAgainst: avg('allowed'), recent: rows };
 }
 export default {
-  async fetch(request: Request, env: Environment): Promise<Response> {
+  async fetch(request: Request, env: Environment, ctx?:unknown): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === '/mcp') return handleMcp(request,fetch,env);
+    if (url.pathname === '/health') return request.method==='GET'?json({status:'ok'}):json({error:'Method not allowed'},405);
+    if (url.pathname.startsWith('/mcp/')) return json({error:'Not found'},404);
+    if (isSportsOAuthPath(url.pathname)) {
+      if (!configured(env)) return new Response('Service not configured or disabled',{status:503,headers:{'Cache-Control':'no-store'}});
+      const {default:ownerGateway}=await import('./sports-oauth.mjs');
+      return ownerGateway.fetch(request,env,ctx);
+    }
     if (url.pathname === '/api/live-monitor/scores') {
       if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
       const day = url.searchParams.get('date') || new Date().toISOString().slice(0, 10).replace(/-/g, '');
