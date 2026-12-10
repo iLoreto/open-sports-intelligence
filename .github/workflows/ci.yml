@@ -19,6 +19,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run test:scanner && npm run test:cache && npm run test:nba-api && npm run test:nhl-xg
       - run: npm run typecheck:worker
+      - name: Exercise OAuth SDK in local Workers runtime
+        run: node worker/sports-oauth-runtime.mjs
       - run: npm run build
       - name: Bundle web Worker with OAuth without deployment
         run: npx --no-install wrangler deploy --dry-run --outdir /tmp/sports-radar-worker

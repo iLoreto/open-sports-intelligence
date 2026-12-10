@@ -66,15 +66,7 @@ test('canonical MCP fails closed, legacy path is gone, public health returns no 
  const health=await web.fetch(new Request(ORIGIN+'/health'),env);
  assert.deepEqual(await health.json(),{status:'ok'});
 });
-test('actual OAuth provider challenges anonymous MCP discovery and rejects forged token',async()=>{
- const {default:web}=await import('./index.ts');
- const env={...e,OAUTH_KV:{get:async()=>null},ASSETS:{fetch:async()=>new Response('asset')}};
- const invoke=auth=>web.fetch(new Request(RESOURCE,{method:'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:auth,'X-Owner-Id':'6209829'}:{})},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})}),env,{});
- const anonymous=await invoke();assert.equal(anonymous.status,401);assert.match(anonymous.headers.get('WWW-Authenticate')??'',/Bearer/i);
- assert.equal((await invoke('Bearer forged-token')).status,401);
- const metadata=await web.fetch(new Request(ORIGIN+'/.well-known/oauth-protected-resource/mcp'),env,{});
- assert.equal(metadata.status,200);assert.equal((await metadata.json()).resource,RESOURCE);
-});
+// Real SDK challenge tests run in workerd: sports-oauth-runtime.mjs.
 test('no direct transport access or forged identity can reach ESPN or MoneyPuck',async t=>{
  const {handleMcp}=await import('./mcp.ts');const upstream=t.mock.method(globalThis,'fetch',async()=>{throw Error('unauthorized upstream');});
  let calls=0;const env={...e,MONEYPUCK_MCP:{callTool:async()=>{calls++;throw Error('unauthorized provider');}}};
