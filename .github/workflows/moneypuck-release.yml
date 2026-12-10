@@ -19,6 +19,7 @@ on:
           - verify
           - bootstrap
           - redeploy
+          - recover
         default: verify
       confirmation:
         description: For deployment enter APPROVE-PRIVATE-MONEYPUCK after rights and duplicate-cron checks
@@ -71,7 +72,7 @@ jobs:
           set -euo pipefail
           case "$OPERATION" in
             verify) ;;
-            bootstrap|redeploy) [[ "$CONFIRMATION" == APPROVE-PRIVATE-MONEYPUCK ]] ;;
+            bootstrap|redeploy|recover) [[ "$CONFIRMATION" == APPROVE-PRIVATE-MONEYPUCK ]] ;;
             *) exit 1 ;;
           esac
           jq -e '.workers_dev == false and .preview_urls == false and (.routes // [] | length == 0) and .triggers.crons == ["0 12 * * *"] and .r2_buckets == [{"binding":"DATASETS","bucket_name":"moneypuck-data"}]' apps/moneypuck-harvester/wrangler.jsonc >/dev/null
@@ -89,8 +90,14 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node --experimental-strip-types apps/moneypuck-harvester/seed.ts
+      - name: Recover initial data from private R2 staging (no provider requests)
+        if: inputs.operation == 'recover'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node --experimental-strip-types apps/moneypuck-harvester/seed.ts --recover
       - name: Deploy private Workers (no public endpoint)
-        if: inputs.operation == 'bootstrap' || inputs.operation == 'redeploy'
+        if: inputs.operation == 'bootstrap' || inputs.operation == 'redeploy' || inputs.operation == 'recover'
         working-directory: apps/web
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -106,8 +113,14 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsS --max-time 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/moneypuck-harvester/schedules" | jq -e '.success == true and (.result | if type == "array" then . else .schedules end | length == 1 and .[0].cron == "0 12 * * *")' >/dev/null
-      - name: Verify actual R2 snapshot and seven analytics queries
+      - name: Verify actual R2 snapshot and ten analytics queries
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: node --experimental-strip-types apps/moneypuck-core/verify-snapshot.ts
+        run: |
+          if [[ "${{ inputs.operation }}" == recover ]]; then
+            node --experimental-strip-types apps/moneypuck-core/verify-snapshot.ts --allow-offline
+            echo 'Offline recovery validated. Data remains stale until the first successful provider harvest.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            node --experimental-strip-types apps/moneypuck-core/verify-snapshot.ts
+          fi

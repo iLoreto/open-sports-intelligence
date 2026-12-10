@@ -8,9 +8,11 @@ import { kinds, readManifest, metadata, sourceUrl, projectCsv, type ReadBucket }
 import { query } from '../moneypuck-mcp/index.ts';
 
 // Pin the manifest for the entire check, even if a scheduled harvest publishes a new one.
-export async function verifySnapshot(source:ReadBucket, now=Date.now()){
+export async function verifySnapshot(source:ReadBucket, now=Date.now(),allowOffline=false){
   const manifest=await readManifest(source);
-  assert.equal(metadata(manifest,now).stale,false,'Snapshot stale or wrong season');
+  const offline=manifest.origin==='offline-import';
+  assert.equal(manifest.season,new Date(now).getUTCFullYear()-(new Date(now).getUTCMonth()<6?1:0),'Snapshot wrong season');
+  assert.equal(metadata(manifest,now).stale,offline&&allowOffline,'Snapshot stale or wrong season');
   assert.ok(Date.parse(manifest.harvestedAt)<=now,'Snapshot timestamp is in the future');
   const objects=new Map<string,string>([['current.json',JSON.stringify(manifest)]]);
   const bucket:ReadBucket={get:async key=>objects.has(key)?{text:async()=>objects.get(key)!}:null};
@@ -45,9 +47,9 @@ export async function verifySnapshot(source:ReadBucket, now=Date.now()){
   for(const [name,args] of calls){
     const result=await query(bucket,name,args as Record<string,unknown>,now);
     assert.equal(result.harvestedAt,manifest.harvestedAt);
-    assert.equal(result.stale,false);
+    assert.equal(result.stale,offline&&allowOffline);
   }
-  return {season:manifest.season,harvestedAt:manifest.harvestedAt,prefix:manifest.prefix,
+  return {origin:manifest.origin??'provider-harvest',stale:metadata(manifest,now).stale,season:manifest.season,harvestedAt:manifest.harvestedAt,prefix:manifest.prefix,
     counts:Object.fromEntries(kinds.map(k=>[k,manifest.datasets[k].rows])),toolsChecked:calls.map(([name])=>name)};
 }
 
@@ -63,7 +65,7 @@ async function main(){
       const content=readFileSync(file,'utf8');
       return {text:async()=>content};
     }};
-    console.log(JSON.stringify(await verifySnapshot(bucket),null,2));
+    console.log(JSON.stringify(await verifySnapshot(bucket,Date.now(),process.argv.includes('--allow-offline')),null,2));
   }finally{rmSync(directory,{recursive:true,force:true});}
 }
 if(import.meta.main) await main();
