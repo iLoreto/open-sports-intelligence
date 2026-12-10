@@ -638,3 +638,94 @@ test('shared provider fails closed for oversized or invalid JSON and total monit
     assert.equal(JSON.parse(r.content[0].text).error,body.sources[0].error);
   }
 });
+
+
+// #116/#117 phase 2: actual dedicated handlers use the same bounded provider
+// implementation, retaining their own projections and public-access guards.
+test('general and dedicated team scoreboards agree on frozen non-market data',async t=>{
+ const {service:basketball}=await import('../../basketball-mcp/index.ts');
+ const {service:soccer}=await import('../../soccer-mcp/index.ts');
+ const {clean}=await import('../../sports-mcp-core/transport.ts');
+ const events=[{id:'101',status:{type:{state:'pre'}},odds:[{moneyline:50}]},{id:'102',status:{type:{state:'in'}},competitions:[{competitors:[{team:{id:'1'},score:'3'}],winprobability:[1]}]},{id:'103',status:{type:{state:'post',completed:true}}}];
+ const requests:{url:string,redirect:RequestRedirect|undefined}[]=[];
+ const upstream=t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{
+  requests.push({url:String(input),redirect:init?.redirect});
+  assert.ok(init?.signal);assert.deepEqual(init?.headers,{Accept:'application/json'});
+  return Response.json({events,season:{year:2026}});
+ });
+ for(const [league,dedicated] of [['nba',basketball],['epl',soccer]] as const){
+  const args={league,date:'20261209'};
+  const general=(await (await mcpRequest('tools/call',{name:'get_scoreboard',arguments:args})).json() as any).result;
+  const response=await dedicated.handle(new Request('https://sport.example/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'get_scoreboard',arguments:args}})}),fetch);
+  const result=(await response.json() as any).result;
+  assert.equal(general.isError,false);assert.equal(result.isError,false);
+  const raw=JSON.parse(general.content[0].text),projected=JSON.parse(result.content[0].text);
+  assert.deepEqual(projected.data,clean(raw.data));assert.equal(projected.source,raw.source);
+  assert.ok(Number.isFinite(Date.parse(projected.fetchedAt)));
+  assert.notEqual(projected.data.events[0].odds,events[0].odds);
+ }
+ assert.equal(upstream.mock.callCount(),4);
+ for(let i=0;i<requests.length;i+=2){assert.equal(requests[i].url,requests[i+1].url);assert.equal(requests[i].redirect,'manual');assert.equal(requests[i+1].redirect,'error');}
+});
+test('general and dedicated tennis use same scoreboard source with dedicated singles projection',async t=>{
+ const {service:tennis}=await import('../../tennis-mcp/index.ts');
+ const events=[{name:'Fixture tournament',surface:'Clay',groupings:[{grouping:{displayName:"Men's Singles"},competitions:[{id:'10',date:'2026-12-09T12:00:00Z',status:{type:{completed:true}},competitors:[{athlete:{id:'1',displayName:'Alpha'},winner:true,linescores:[{value:6}]},{athlete:{id:'2',displayName:'Beta'},winner:false,linescores:[{value:2}]}],statistics:{odds:[1],aces:3}}]}]}];
+ const upstream=t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL)=>{
+  assert.equal(String(input),'https://site.api.espn.com/apis/site/v2/sports/tennis/atp/scoreboard?dates=20261209&limit=100');
+  return Response.json({events});
+ });
+ const general=(await (await mcpRequest('tools/call',{name:'get_scoreboard',arguments:{league:'atp',date:'20261209'}})).json() as any).result;
+ const raw=JSON.parse(general.content[0].text);
+ const response=await tennis.handle(new Request('https://sport.example/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'get_scoreboard',arguments:{tour:'atp',date:'20261209'}}})}),fetch);
+ const result=(await response.json() as any).result;
+ assert.equal(general.isError,false);assert.equal(result.isError,false);
+ const projected=JSON.parse(result.content[0].text);
+ assert.equal(projected.source,raw.source);assert.equal(projected.tournamentCount,1);assert.equal(projected.matchCount,1);
+ assert.equal(projected.matches[0].id,raw.data.events[0].groupings[0].competitions[0].id);
+ assert.deepEqual(projected.matches[0].statistics,{aces:3});
+ assert.equal(upstream.mock.callCount(),2);
+});
+test('shared provider keeps gateway and dedicated payload boundaries and redirect modes',async()=>{
+ const {fetchEspnJson}=await import('../../sports-mcp-core/espn-service.ts');
+ const url='https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard';
+ const fixture=(size:number)=>JSON.stringify({events:[],padding:'x'.repeat(size)});
+ let mode:RequestRedirect|undefined;
+ const source=(size:number):typeof fetch=>async(_input,init)=>{mode=init?.redirect;return new Response(fixture(size));};
+ await assert.rejects(fetchEspnJson(url,source(512*1024),'gateway'),/Payload exceeds size limit/);
+ assert.equal(mode,'manual');
+ const allowed=await fetchEspnJson(url,source(512*1024),'dedicated');
+ assert.deepEqual(allowed.events,[]);assert.equal(mode,'error');
+ await assert.rejects(fetchEspnJson(url,source(1024*1024),'dedicated'),/Payload exceeds limit/);
+});
+test('shared provider rejects untrusted URLs before fetching for both adapter profiles',async()=>{
+ const {fetchEspnJson}=await import('../../sports-mcp-core/espn-service.ts');
+ let calls=0;const upstream:typeof fetch=async()=>{calls++;return Response.json({events:[]});};
+ for(const profile of ['gateway','dedicated'] as const){
+  for(const url of ['http://site.api.espn.com/x','https://site.api.espn.com.evil.example/x','https://site.api.espn.com:8443/x','https://user:pass@site.api.espn.com/x','https://evil.example/x']){
+   await assert.rejects(fetchEspnJson(url,upstream,profile),/Provider not allowed/);
+  }
+ }
+ assert.equal(calls,0);
+});
+test('shared provider preserves legacy errors and dedicated service disablement',async()=>{
+ const {readEspn}=await import('../../sports-mcp-core/espn-service.ts');
+ const {espn}=await import('../../sports-mcp-core/transport.ts');
+ const {default:basketball}=await import('../../basketball-mcp/index.ts');
+ const {default:soccer}=await import('../../soccer-mcp/index.ts');
+ const {default:tennis}=await import('../../tennis-mcp/index.ts');
+ const url='https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261209&limit=100';
+ const args={league:'nba',date:'20261209'};
+ for(const [make,gatewayError,dedicatedError] of [
+  [()=>new Response('Unavailable',{status:503}),'ESPN HTTP 503','ESPN HTTP 503'],
+  [()=>Response.json({errors:['fixture']}),'Unexpected ESPN response','Unexpected ESPN payload']
+ ] as const){
+  const upstream:typeof fetch=async()=>make();
+  const response=await readEspn('get_scoreboard',args,upstream);
+  assert.equal(response.ok,false);
+  if(!response.ok)assert.equal(response.value.error,gatewayError);
+  await assert.rejects(espn(url,upstream),error=>error instanceof Error&&error.message===dedicatedError);
+ }
+ for(const worker of [basketball,soccer,tennis]){
+  assert.equal((await worker.fetch(new Request('https://sport.example/mcp',{method:'POST'}),{})).status,503);
+ }
+});

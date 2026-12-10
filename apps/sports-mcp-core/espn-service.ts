@@ -15,7 +15,7 @@ export function validDate(value: unknown): value is string {
   return Number.isFinite(d.valueOf()) && d.toISOString().slice(0, 10) === iso;
 }
 function numericId(value: unknown): value is string { return typeof value === 'string' && /^\d{1,12}$/.test(value); }
-export async function readLimited(stream: ReadableStream<Uint8Array> | null, max: number): Promise<string> {
+export async function readLimited(stream: ReadableStream<Uint8Array> | null, max: number, limitMessage = 'Payload exceeds size limit'): Promise<string> {
   if (!stream) return '';
   const reader = stream.getReader();
   const decoder = new TextDecoder();
@@ -25,11 +25,41 @@ export async function readLimited(stream: ReadableStream<Uint8Array> | null, max
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > max) { await reader.cancel(); throw new Error('Payload exceeds size limit'); }
+      if (size > max) { await reader.cancel(); throw new Error(limitMessage); }
       text += decoder.decode(value, { stream: true });
     }
     return text + decoder.decode();
   } finally { reader.releaseLock(); }
+}
+
+// One low-level provider fetch for the gateway, web, and dedicated sport adapters.
+const allowedHosts = new Set(['site.api.espn.com','site.web.api.espn.com','sports.core.api.espn.com']);
+export class EspnResponseError extends Error {
+  readonly kind: 'http' | 'schema';
+  constructor(kind: 'http' | 'schema', message: string) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+// Preserve the existing per-caller contracts until #118 defines a common payload policy.
+// Profiles are selected by internal adapters, never by caller tool arguments.
+export async function fetchEspnJson(url: string, fetcher: typeof fetch, profile: 'gateway' | 'dedicated'): Promise<Record<string, unknown>> {
+  const u = new URL(url);
+  if (u.protocol !== 'https:' || !allowedHosts.has(u.hostname) || u.port || u.username || u.password)
+    throw new Error('Provider not allowed');
+  const dedicated = profile === 'dedicated';
+  const response = await fetcher(url, {
+    headers: { Accept: 'application/json' },
+    redirect: dedicated ? 'error' : 'manual',
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new EspnResponseError('http', 'ESPN HTTP ' + response.status);
+  if (dedicated && !response.body) throw new Error('Missing response body');
+  const data: unknown = JSON.parse(await readLimited(response.body, dedicated ? 1024 * 1024 : 512 * 1024,
+    dedicated ? 'Payload exceeds limit' : 'Payload exceeds size limit'));
+  if (!isObject(data) || data.error || data.errors) throw new EspnResponseError('schema', 'Unexpected ESPN payload');
+  return data;
 }
 
 export type EspnResult =
@@ -61,14 +91,13 @@ export async function readEspn(name: string, args: Record<string, unknown>, fetc
   const fetchedAt = new Date().toISOString();
   const providerFail = (error: string): EspnResult => ({ ok: false, value: { error, source: url, fetchedAt } });
   try {
-    const response = await fetcher(url, { headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(12000) });
-    if (!response.ok) return providerFail('ESPN HTTP ' + response.status);
-    const data: unknown = JSON.parse(await readLimited(response.body, 512 * 1024));
-    if (!isObject(data) || data.error || data.errors) return providerFail('Unexpected ESPN response');
+    const data = await fetchEspnJson(url, fetcher, 'gateway');
     if ((name === 'get_scoreboard' || name === 'get_schedule') && !Array.isArray(data.events))
       return providerFail('ESPN scoreboard schema missing events');
     return { ok: true, value: { source: url, fetchedAt, coverage: 'Provider-reported; completeness not guaranteed. Empty events do not prove no matches.', data } };
-  } catch {
+  } catch (error) {
+    if (error instanceof EspnResponseError)
+      return providerFail(error.kind === 'http' ? error.message : 'Unexpected ESPN response');
     return providerFail('ESPN unavailable, invalid JSON, or response exceeds size limit');
   }
 }

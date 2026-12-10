@@ -1,5 +1,7 @@
 // Shared stateless Streamable HTTP transport for read-only sports services.
 // Independent from the web app, market scanner and premium entitlements.
+import { fetchEspnJson, readLimited, validDate } from './espn-service.ts';
+export { validDate } from './espn-service.ts';
 type Property={type:'string'|'integer';description?:string;enum?:string[];pattern?:string;minimum?:number;maximum?:number};
 export type Tool={name:string;description:string;inputSchema:{type:'object';properties:Record<string,Property>;required:string[];additionalProperties:false};annotations:{readOnlyHint:true;destructiveHint:false;idempotentHint:true;openWorldHint:true}};
 export type Args=Record<string,unknown>;
@@ -11,12 +13,6 @@ export const day:Property={type:'string',pattern:'^[0-9]{8}$',description:'YYYYM
 export const season:Property={type:'integer',minimum:1900,maximum:2100};
 export function tool(name:string,description:string,properties:Record<string,Property>,required:string[]):Tool{
  return {name,description,inputSchema:{type:'object',properties,required,additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}};
-}
-export function validDate(v:unknown):v is string{
- if(typeof v!=='string'||!/^\d{8}$/.test(v))return false;
- const iso=v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6);
- const d=new Date(iso+'T00:00:00Z');
- return Number.isFinite(d.valueOf())&&d.toISOString().slice(0,10)===iso;
 }
 export function validate(t:Tool,args:Args){
  const schema=t.inputSchema;
@@ -38,17 +34,10 @@ export function clean(v:unknown):unknown{
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 async function bounded(stream:ReadableStream<Uint8Array>|null,max:number){
  if(!stream)throw Error('Missing response body');
- const reader=stream.getReader(),decoder=new TextDecoder();let size=0,text='';
- try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>max){await reader.cancel();throw Error('Payload exceeds limit');}text+=decoder.decode(value,{stream:true});}return text+decoder.decode();}
- finally{reader.releaseLock();}
+ return readLimited(stream,max,'Payload exceeds limit');
 }
 export async function espn(url:string,fetcher:typeof fetch){
- const u=new URL(url);
- if(u.protocol!=='https:'||!['site.api.espn.com','site.web.api.espn.com','sports.core.api.espn.com'].includes(u.hostname)||u.port||u.username||u.password)throw Error('Provider not allowed');
- const response=await fetcher(url,{headers:{Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(12000)});
- if(!response.ok)throw Error('ESPN HTTP '+response.status);
- const data:unknown=JSON.parse(await bounded(response.body,1024*1024));
- if(!obj(data)||data.error||data.errors)throw Error('Unexpected ESPN payload');
+ const data=await fetchEspnJson(url,fetcher,'dedicated');
  return {source:url,fetchedAt:new Date().toISOString(),data};
 }
 export function selected(data:Record<string,unknown>,keys:string[]){
