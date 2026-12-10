@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { harvest } from '../moneypuck-harvester/index.ts';
+import { harvest, harvestIfDue, attemptKey } from '../moneypuck-harvester/index.ts';
 import { handleMcp, query } from '../moneypuck-mcp/index.ts';
 import { parseCsv, projectCsv, seasonFor, manifestKey, type WriteBucket } from './data.ts';
 const now=new Date('2026-12-08T12:00:00Z');
@@ -82,4 +82,53 @@ test('release verifier checks all cached data and rejects corrupt or stale snaps
  const changed=JSON.parse(data.get(key)!);changed[0].xGoalsFor=999;
  data.set(key,JSON.stringify(changed));
  await assert.rejects(verifySnapshot(bucket,now.valueOf()),/Projected rows differ/);
+});
+
+test('initial seed immediately publishes complete data, repeated seed does not fetch',async()=>{
+ const {seedInitial}=await import('../moneypuck-harvester/seed.ts');
+ const {bucket,data}=memoryBucket(),calls:string[]=[];
+ let checked=0;const check=async()=>{checked++;};
+ const first=await seedInitial(bucket,check,fixtureFetch(calls),now);
+ assert.equal(first.status,'initialized');assert.equal(calls.length,3);
+ assert.ok(data.has(manifestKey));assert.ok(data.has(attemptKey));
+ assert.equal((await seedInitial(bucket,check,fixtureFetch(calls),now)).status,'already-initialized');
+ assert.equal(checked,1);assert.equal(calls.length,3);
+ const {verifySnapshot}=await import('./verify-snapshot.ts');
+ assert.equal((await verifySnapshot(bucket,now.valueOf())).toolsChecked.length,7);
+ assert.equal(await harvestIfDue(bucket,fixtureFetch(calls),new Date(+now+12*3600000)),null);
+ assert.equal(calls.length,3);
+ assert.ok(await harvestIfDue(bucket,fixtureFetch(calls),new Date(+now+24*3600000)));
+ assert.equal(calls.length,6);
+});
+test('failed seed preserves attempt budget and never publishes partial manifest',async()=>{
+ const {seedInitial}=await import('../moneypuck-harvester/seed.ts');
+ const {bucket,data}=memoryBucket();let calls=0;
+ const bad:typeof fetch=async()=>{calls++;return new Response('down',{status:503});};
+ await assert.rejects(seedInitial(bucket,async()=>{},bad,now),/503/);
+ assert.equal(data.has(manifestKey),false);
+ await assert.rejects(seedInitial(bucket,async()=>{},bad,new Date(+now+3600000)),/within 24 hours/);
+ assert.equal(calls,1);
+});
+test('active harvester blocks first seed; invalid state and denied claims fail closed',async()=>{
+ const {seedInitial}=await import('../moneypuck-harvester/seed.ts');
+ const {bucket,data}=memoryBucket(),calls:string[]=[];
+ await assert.rejects(seedInitial(bucket,async()=>{throw Error('Harvester already deployed');},fixtureFetch(calls),now),/already deployed/);
+ assert.equal(await harvestIfDue(bucket,fixtureFetch(calls),now,async()=>false),null);
+ data.set(attemptKey,'{"attemptedAt":"invalid"}');
+ await assert.rejects(harvestIfDue(bucket,fixtureFetch(calls),now),/Invalid harvest attempt/);
+ assert.equal(calls.length,0);
+});
+test('Cloudflare seed adapter distinguishes missing object, denied access and successful write',async()=>{
+ const {cloudflareSeedAdapter}=await import('../moneypuck-harvester/seed.ts');
+ const mock:typeof fetch=async(input,init)=>{
+  const u=String(input);
+  if(u.endsWith('/workers/scripts'))return Response.json({success:true,result:[]});
+  if(init?.method==='PUT')return Response.json({success:true});
+  if(u.endsWith('/current.json'))return Response.json({errors:[{code:10007}]},{status:404});
+  return new Response('denied',{status:403});
+ };
+ const {bucket,assertNoHarvester}=cloudflareSeedAdapter('a'.repeat(32),'test-token',mock);
+ assert.equal(await bucket.get('current.json'),null);
+ await assert.rejects(bucket.get('last-attempt.json'),/403/);
+ await bucket.put('current.json','{}');await assertNoHarvester();
 });
