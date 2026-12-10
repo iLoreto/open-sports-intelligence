@@ -2,7 +2,7 @@
 export const kinds = ['teams','skaters','goalies','lines'] as const;
 export type Kind = typeof kinds[number];
 export type Row = Record<string,string|number|null>;
-export type Manifest = {version:1; season:number; harvestedAt:string; prefix:string; datasets:Record<Kind,{source:string;rows:number;bytes:number}>};
+export type Manifest = {version:1; origin?:'offline-import'; season:number; harvestedAt:string; prefix:string; datasets:Record<Kind,{source:string;rows:number;bytes:number}>};
 export type ReadBucket = { get(key:string):Promise<{text():Promise<string>}|null> };
 export type WriteBucket = ReadBucket & { put(key:string,value:string):Promise<unknown> };
 export const attribution = 'Data: MoneyPuck.com';
@@ -60,9 +60,9 @@ export function projectCsv(csv:string,kind:Kind):Row[]{
 export async function readManifest(bucket:ReadBucket):Promise<Manifest>{
   const obj=await bucket.get(manifestKey);if(!obj)throw Error('No successful harvest');
   const m=JSON.parse(await obj.text()) as Manifest;
-  if(m.version!==1||!Number.isInteger(m.season)||!Number.isFinite(Date.parse(m.harvestedAt))||!/^snapshots\/\d{4}\/[0-9a-f-]+$/.test(m.prefix)||!kinds.every(k=>m.datasets?.[k]?.rows>0))throw Error('Invalid manifest');
+  if((m.origin!==undefined&&m.origin!=='offline-import')||m.version!==1||!Number.isInteger(m.season)||!Number.isFinite(Date.parse(m.harvestedAt))||!/^snapshots\/\d{4}\/[0-9a-f-]+$/.test(m.prefix)||!kinds.every(k=>m.datasets?.[k]?.rows>0))throw Error('Invalid manifest');
   return m;
 }
 export function metadata(m:Manifest,now=Date.now()){
-  return {attribution,season:m.season,harvestedAt:m.harvestedAt,stale:now-Date.parse(m.harvestedAt)>36*3600000||m.season!==seasonFor(new Date(now)),datasets:m.datasets};
+  return {attribution,season:m.season,harvestedAt:m.harvestedAt,origin:m.origin??'provider-harvest',stale:m.origin==='offline-import'||now-Date.parse(m.harvestedAt)>36*3600000||m.season!==seasonFor(new Date(now)),datasets:m.datasets};
 }

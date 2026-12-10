@@ -163,3 +163,37 @@ test('MoneyPuck duplicate team header is accepted only if both values agree',()=
  assert.throws(()=>projectCsv(unrelated,'teams'),/Unexpected duplicate teams/);
  assert.throws(()=>projectCsv('team,team,situation\nBOS,BOS,all','skaters'),/Unexpected duplicate skaters/);
 });
+
+test('offline recovery preserves cooldown and stays stale until provider refresh',async t=>{
+ const {recoverInitial,recoveryKey}=await import('../moneypuck-harvester/seed.ts');
+ const {verifySnapshot}=await import('./verify-snapshot.ts');
+ const {bucket,data}=memoryBucket();
+ const datasets={...csvs};
+ for(const kind of ['skaters','goalies'] as const)datasets[kind]=csvs[kind].split('\n').map((row,i)=>row+','+(i?'2026':'season')).join('\n');
+ data.set(recoveryKey,JSON.stringify({version:1,season:2026,datasets}));
+ const attempt=JSON.stringify({attemptedAt:now.toISOString()});
+ data.set(attemptKey,attempt);
+ const blocked=t.mock.method(globalThis,'fetch',async()=>{throw Error('No upstream calls');});
+ await assert.rejects(recoverInitial(bucket,async()=>{throw Error('existing worker');},now),/existing worker/);
+ const {manifest}=await recoverInitial(bucket,async()=>{},now);
+ assert.equal(manifest.origin,'offline-import');assert.equal(data.get(attemptKey),attempt);
+ assert.equal((await query(bucket,'get_dataset_status',{},+now)).stale,true);
+ assert.equal((await verifySnapshot(bucket,+now,true)).toolsChecked.length,10);
+ await assert.rejects(verifySnapshot(bucket,+now),/stale/);
+ assert.equal(await harvestIfDue(bucket,fixtureFetch([]),new Date(+now+3600000)),null);
+ assert.equal((await recoverInitial(bucket,async()=>{throw Error('should not run');},now)).status,'already-recovered');
+ assert.equal(blocked.mock.callCount(),0);
+ const calls:string[]=[];
+ const refreshed=await harvestIfDue(bucket,fixtureFetch(calls),new Date(+now+24*3600000));
+ assert.ok(refreshed);assert.equal(refreshed.origin,undefined);assert.equal(calls.length,4);
+ assert.equal((await query(bucket,'get_dataset_status',{},+now+24*3600000)).stale,false);
+ await assert.rejects(recoverInitial(bucket,async()=>{},new Date(+now+24*3600000)),/Refusing to replace/);
+});
+test('offline recovery rejects absent or wrong-season staging without publishing',async()=>{
+ const {recoverInitial,recoveryKey}=await import('../moneypuck-harvester/seed.ts');
+ const {bucket,data}=memoryBucket();
+ await assert.rejects(recoverInitial(bucket,async()=>{},now),/Missing moneypuck-recovery/);
+ data.set(recoveryKey,JSON.stringify({version:1,season:2026,datasets:{...csvs,teams:csvs.teams.replaceAll('2026','2025')}}));
+ await assert.rejects(recoverInitial(bucket,async()=>{},now),/season mismatch/);
+ assert.equal(data.has(manifestKey),false);
+});

@@ -9,7 +9,7 @@ async function boundedCsv(response:Response):Promise<string>{
   const reader=response.body.getReader(),decoder=new TextDecoder();let bytes=0,text='';
   try{for(;;){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>maxBytes){await reader.cancel();throw Error('CSV exceeds size limit');}text+=decoder.decode(value,{stream:true});}return text+decoder.decode();}finally{reader.releaseLock();}
 }
-export async function harvest(bucket:WriteBucket,fetcher:typeof fetch=fetch,now=new Date()):Promise<Manifest>{
+export async function harvest(bucket:WriteBucket,fetcher:typeof fetch=fetch,now=new Date(),origin?:Manifest['origin']):Promise<Manifest>{
   const season=seasonFor(now),prefix='snapshots/'+season+'/'+crypto.randomUUID();
   const datasets={} as Manifest['datasets'];
   for(const kind of kinds){
@@ -22,7 +22,7 @@ export async function harvest(bucket:WriteBucket,fetcher:typeof fetch=fetch,now=
     await bucket.put(prefix+'/'+kind+'.json',JSON.stringify(rows));
     datasets[kind]={source,rows:rows.length,bytes:new TextEncoder().encode(csv).byteLength};
   }
-  const manifest:Manifest={version:1,season,harvestedAt:now.toISOString(),prefix,datasets};
+  const manifest:Manifest={version:1,season,harvestedAt:now.toISOString(),prefix,datasets,...(origin?{origin}:{})};
   // Commit pointer last; a partial harvest can never replace the previous complete snapshot.
   await bucket.put(manifestKey,JSON.stringify(manifest));
   return manifest;
@@ -42,7 +42,7 @@ export async function harvestIfDue(bucket:WriteBucket,fetcher:typeof fetch=fetch
   // Protect snapshots produced by releases predating the attempt marker.
   if(await bucket.get(manifestKey)){
     const previous=await readManifest(bucket);
-    if(stamp-Date.parse(previous.harvestedAt)<interval)return null;
+    if(previous.origin!=='offline-import'&&stamp-Date.parse(previous.harvestedAt)<interval)return null;
   }
   if(claim&&!(await claim()))return null;
   await bucket.put(attemptKey,JSON.stringify({attemptedAt:now.toISOString()}));

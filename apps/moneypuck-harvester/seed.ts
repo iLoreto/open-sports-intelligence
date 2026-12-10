@@ -1,5 +1,5 @@
-import { harvestIfDue } from './index.ts';
-import { readManifest, manifestKey, type WriteBucket } from '../moneypuck-core/data.ts';
+import { harvest, harvestIfDue } from './index.ts';
+import { readManifest, manifestKey, kinds, sourceUrl, seasonFor, parseCsv, projectCsv, type WriteBucket } from '../moneypuck-core/data.ts';
 
 // Only an empty bucket may initiate a seed. The caller must prove that no
 // deployed harvester exists before fetching upstream, avoiding cron overlap.
@@ -12,6 +12,41 @@ export async function seedInitial(bucket:WriteBucket,assertNoHarvester:()=>Promi
   const manifest=await harvestIfDue(bucket,fetcher,now);
   if(!manifest)throw Error('A harvest was attempted within 24 hours; no new upstream requests made');
   return {status:'initialized',manifest};
+}
+
+// Operator-staged data is not a provider refresh. Keep the provider attempt
+// marker untouched; validate all CSVs before writing any snapshot.
+export const recoveryKey='moneypuck-recovery.json';
+export async function recoverInitial(bucket:WriteBucket,assertNoHarvester:()=>Promise<void>,now=new Date()){
+  if(await bucket.get(manifestKey)){
+    const manifest=await readManifest(bucket);
+    if(manifest.origin!=='offline-import')throw Error('Refusing to replace a provider snapshot');
+    return {status:'already-recovered',manifest};
+  }
+  await assertNoHarvester();
+  const season=seasonFor(now);
+  const object=await bucket.get(recoveryKey);
+  if(!object)throw Error('Missing '+recoveryKey);
+  const raw=await object.text();
+  if(new TextEncoder().encode(raw).byteLength>90*1024*1024)throw Error('Recovery bundle exceeds size limit');
+  const bundle=JSON.parse(raw);
+  if(bundle?.version!==1||bundle.season!==season||!bundle.datasets||typeof bundle.datasets!=='object'||Array.isArray(bundle.datasets)||Object.keys(bundle.datasets).length!==kinds.length)throw Error('Invalid recovery bundle or season');
+  const files=new Map<string,string>();
+  for(const kind of kinds){
+    const csv=bundle.datasets[kind];
+    if(typeof csv!=='string'||new TextEncoder().encode(csv).byteLength>20*1024*1024)throw Error('Missing or oversized recovery '+kind+'.csv');
+    const records=parseCsv(csv),header=records.shift();
+    const index=header?.indexOf('season')??-1;
+    if(index<0||!records.length||records.some(row=>row[index]!==String(season)))throw Error('Recovery '+kind+' season mismatch');
+    projectCsv(csv,kind);
+    files.set(sourceUrl(season,kind),csv);
+  }
+  const offline:typeof fetch=async input=>{
+    const csv=files.get(String(input));
+    if(csv===undefined)throw Error('Unexpected offline source');
+    return new Response(csv);
+  };
+  return {status:'recovered',manifest:await harvest(bucket,offline,now,'offline-import')};
 }
 
 export function cloudflareSeedAdapter(account:string,token:string,request:typeof fetch=fetch){
@@ -58,5 +93,6 @@ export function cloudflareSeedAdapter(account:string,token:string,request:typeof
 }
 if(import.meta.main){
   const {bucket,assertNoHarvester}=cloudflareSeedAdapter(process.env.CLOUDFLARE_ACCOUNT_ID??'',process.env.CLOUDFLARE_API_TOKEN??'');
-  console.log(JSON.stringify(await seedInitial(bucket,assertNoHarvester),null,2));
+  const result=process.argv.includes('--recover')?await recoverInitial(bucket,assertNoHarvester):await seedInitial(bucket,assertNoHarvester);
+  console.log(JSON.stringify(result,null,2));
 }
