@@ -3,7 +3,7 @@ import { handleMcp } from './mcp.ts';
 
 // Fixed deployment/identity. Never trust Host or callback query parameters for redirects.
 export const ORIGIN='https://open-sports-intelligence.iloreto97.workers.dev';
-export const RESOURCE=ORIGIN+'/mcp/owner';
+export const RESOURCE=ORIGIN+'/mcp';
 const OWNER_ID=6209829;
 const OWNER_LOGIN='iLoreto';
 const CLIENT_ID='https://chatgpt.com/oauth/client.json';
@@ -12,7 +12,7 @@ const READ='sports:read';
 const escapeHtml=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const response=(message,status=400)=>new Response(message,{status,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}});
 export const configured=e=>!!(e?.MONEYPUCK_GATEWAY_ACCESS==='enabled'&&credential(e.SPORTS_GITHUB_CLIENT_ID)&&credential(e.SPORTS_GITHUB_CLIENT_SECRET)&&e.OAUTH_KV&&e.MONEYPUCK_MCP);
-export const isSportsOAuthPath=path=>['/mcp/owner','/authorize','/callback','/oauth/token','/.well-known/oauth-authorization-server','/.well-known/oauth-protected-resource','/.well-known/oauth-protected-resource/mcp/owner'].includes(path);
+export const isSportsOAuthPath=path=>['/mcp','/authorize','/callback','/oauth/token','/.well-known/oauth-authorization-server','/.well-known/oauth-protected-resource','/.well-known/oauth-protected-resource/mcp'].includes(path);
 export const owner=u=>u?.id===OWNER_ID&&typeof u.login==='string'&&u.login.toLowerCase()===OWNER_LOGIN.toLowerCase();
 export const allowedClient=r=>r?.clientId===CLIENT_ID&&r.redirectUri===CLIENT_REDIRECT;
 const allowedScopes=r=>Array.isArray(r?.scope)&&r.scope.every(s=>s===READ);
@@ -129,7 +129,7 @@ export async function authHandler(req,e,fetcher=fetch,errorRedirect){
 export async function apiHandler(req,e,ctx){
  if(!configured(e))return response('Service not configured or disabled',503);
  const url=new URL(req.url);
- if(url.origin!==ORIGIN||url.pathname!=='/mcp/owner')return response('Not found',404);
+ if(url.origin!==ORIGIN||url.pathname!=='/mcp')return response('Not found',404);
  if(ctx?.props?.ownerId!==OWNER_ID||ctx?.auth?.userId!==String(OWNER_ID)||
     ctx?.auth?.clientId!==CLIENT_ID||ctx?.auth?.audience!==RESOURCE||
     !Array.isArray(ctx?.auth?.scope)||!ctx.auth.scope.includes(READ))return response('Forbidden',403);

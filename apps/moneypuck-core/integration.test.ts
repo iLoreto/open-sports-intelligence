@@ -259,7 +259,7 @@ test('Sports Radar private MoneyPuck gateway lists and routes only authorized re
   const request=new Request('https://radar.example/mcp',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer forged-client-token','X-Owner-Id':'6209829'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
   return (await (await gateway(request,fetch,e,grant)).json()) as any;
  };
- assert.equal((await invoke('tools/list')).result.tools.length,7);
+ assert.ok((await invoke('tools/list')).error);
  assert.equal((await invoke('tools/list',{},true,{...env,MONEYPUCK_GATEWAY_ACCESS:'disabled'})).result.tools.length,7);
  assert.equal((await invoke('tools/list',{},true,{...env,MONEYPUCK_MCP:undefined})).result.tools.length,7);
  const all=(await invoke('tools/list',{},true)).result.tools;

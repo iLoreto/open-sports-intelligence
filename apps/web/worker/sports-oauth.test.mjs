@@ -41,7 +41,7 @@ test('missing or wrong owner grant never reaches MoneyPuck service',async()=>{
  assert.equal((await apiHandler(req(),e,{})).status,403);
  assert.equal((await apiHandler(req(),e,{props:{ownerId:99},auth:validAuth})).status,403);
  assert.equal((await apiHandler(req(),e,{props:{ownerId:6209829},auth:{...validAuth,scope:[]}})).status,403);
- for(const auth of [{...validAuth,userId:'99'},{...validAuth,clientId:'other'},{...validAuth,audience:ORIGIN+'/mcp'}]){
+ for(const auth of [{...validAuth,userId:'99'},{...validAuth,clientId:'other'},{...validAuth,audience:ORIGIN+'/mcp/owner'}]){
   assert.equal((await apiHandler(req(),e,{props:{ownerId:6209829},auth})).status,403);
  }
  const r=await apiHandler(req(),e,{props:{ownerId:6209829},auth:validAuth});
@@ -55,14 +55,35 @@ test('callback refuses mismatched client and unbound state without contacting Gi
  const mismatch={...e,OAUTH_PROVIDER:{finishUpstream:async()=>({request:{...client,clientId:'https://evil.example/client.json'},data:{verifier:'v'},headers:new Headers()})}};
  assert.equal((await authHandler(req,mismatch,unexpected)).status,403);
 });
-test('public ESPN route stays compatible; forged headers never expose private tools',async()=>{
+test('canonical MCP fails closed, legacy path is gone, public health returns no provider data',async()=>{
  const {default:web}=await import('./index.ts');
  const env={...e,ASSETS:{fetch:async()=>new Response('asset')}};
- const req=path=>new Request(ORIGIN+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer forged','X-Owner-Id':'6209829'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})});
- const r=await web.fetch(req('/mcp'),env);
- assert.equal(r.status,200);assert.equal((await r.json()).result.tools.length,7);
- const blocked=await web.fetch(req('/mcp/owner'),{...env,MONEYPUCK_GATEWAY_ACCESS:'disabled'});
- assert.equal(blocked.status,503);
+ const req=(path,method='tools/list')=>new Request(ORIGIN+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer forged','X-Owner-Id':'6209829'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params:{name:'get_scoreboard',arguments:{league:'nhl',date:'20261209'}}})});
+ for(const path of ['/mcp','/mcp/owner','/mcp/unknown']){
+  const blocked=await web.fetch(req(path),{...env,MONEYPUCK_GATEWAY_ACCESS:'disabled'});
+  assert.equal(blocked.status,path==='/mcp'?503:404);
+ }
+ const health=await web.fetch(new Request(ORIGIN+'/health'),env);
+ assert.deepEqual(await health.json(),{status:'ok'});
+});
+test('actual OAuth provider challenges anonymous MCP discovery and rejects forged token',async()=>{
+ const {default:web}=await import('./index.ts');
+ const env={...e,OAUTH_KV:{get:async()=>null},ASSETS:{fetch:async()=>new Response('asset')}};
+ const invoke=auth=>web.fetch(new Request(RESOURCE,{method:'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:auth,'X-Owner-Id':'6209829'}:{})},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})}),env,{});
+ const anonymous=await invoke();assert.equal(anonymous.status,401);assert.match(anonymous.headers.get('WWW-Authenticate')??'',/Bearer/i);
+ assert.equal((await invoke('Bearer forged-token')).status,401);
+ const metadata=await web.fetch(new Request(ORIGIN+'/.well-known/oauth-protected-resource/mcp'),env,{});
+ assert.equal(metadata.status,200);assert.equal((await metadata.json()).resource,RESOURCE);
+});
+test('no direct transport access or forged identity can reach ESPN or MoneyPuck',async t=>{
+ const {handleMcp}=await import('./mcp.ts');const upstream=t.mock.method(globalThis,'fetch',async()=>{throw Error('unauthorized upstream');});
+ let calls=0;const env={...e,MONEYPUCK_MCP:{callTool:async()=>{calls++;throw Error('unauthorized provider');}}};
+ for(const name of ['get_scoreboard','moneypuck_get_dataset_status','get_health']){
+  const req=()=>new Request(RESOURCE,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer forged','X-Owner-Id':'6209829'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:{}}})});
+  assert.equal((await handleMcp(req(),fetch,env)).status,401);
+  assert.equal((await apiHandler(req(),env,{})).status,403);
+ }
+ assert.equal(upstream.mock.callCount(),0);assert.equal(calls,0);
 });
 test('verified owner context can call MoneyPuck but wrong context never invokes the binding',async()=>{
  let calls=0;

@@ -1,7 +1,7 @@
 import { OAuthProvider, authorizationErrorRedirect } from '@cloudflare/workers-oauth-provider';
 import { ORIGIN, RESOURCE, apiHandler, authHandler, createGateway } from './sports-oauth-flow.mjs';
 const provider=new OAuthProvider({
- apiRoute:'/mcp/owner',
+ apiRoute:'/mcp',
  apiHandler:{fetch:apiHandler},
  defaultHandler:{fetch(req,e){return authHandler(req,e,fetch,authorizationErrorRedirect);}},
  authorizeEndpoint:'/authorize',

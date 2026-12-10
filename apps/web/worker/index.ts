@@ -1,4 +1,4 @@
-import { handleMcp, type MoneyPuckGateway } from './mcp.ts';
+import type { MoneyPuckGateway } from './mcp.ts';
 import { configured, isSportsOAuthPath } from './sports-oauth-flow.mjs';
 import { handleDeepDive } from './deep-dive.ts';
 import { espnScoreValue as scoreValue, espnTeamSports, getMatchupAnalysis, type EspnScore, type EspnTeamSport } from './matchup-analysis.ts';
@@ -82,7 +82,8 @@ function summarize(games: Game[], id: number, sample: number) {
 export default {
   async fetch(request: Request, env: Environment, ctx?:unknown): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === '/mcp') return handleMcp(request);
+    if (url.pathname === '/health') return request.method==='GET'?json({status:'ok'}):json({error:'Method not allowed'},405);
+    if (url.pathname.startsWith('/mcp/')) return json({error:'Not found'},404);
     if (isSportsOAuthPath(url.pathname)) {
       if (!configured(env)) return new Response('Service not configured or disabled',{status:503,headers:{'Cache-Control':'no-store'}});
       const {default:ownerGateway}=await import('./sports-oauth.mjs');

@@ -20,6 +20,6 @@
     "directory": "./dist/web/browser",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/mcp", "/mcp/owner", "/authorize", "/callback", "/oauth/token", "/.well-known/*"]
+    "run_worker_first": ["/api/*", "/mcp", "/mcp/*", "/health", "/authorize", "/callback", "/oauth/token", "/.well-known/*"]
   }
 }

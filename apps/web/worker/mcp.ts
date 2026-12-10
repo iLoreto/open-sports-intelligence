@@ -1,6 +1,6 @@
 import { tools as moneyPuckTools } from '../../moneypuck-mcp/index.ts';
 // Stateless Streamable HTTP MCP adapter (2025-11-25 and compatible legacy versions).
-// Public read-only data only. Never proxy caller-supplied URLs, credentials or headers.
+// Authenticated read-only sports data. Never proxy caller-supplied URLs, credentials or headers.
 const leagues: Record<string, string> = {
   nba: 'basketball/nba', wnba: 'basketball/wnba', nfl: 'football/nfl',
   nhl: 'hockey/nhl', mlb: 'baseball/mlb', atp: 'tennis/atp', wta: 'tennis/wta',
@@ -23,8 +23,8 @@ const tools = [
   tool('get_team_stats', 'Fetch ESPN team detail and available statistics using a numeric team ID.', { league, teamId: id }, ['league', 'teamId']),
   tool('get_health', 'Describe the MCP service and supported leagues. Does not probe upstream availability.', {}, [])
 ];
-// The public ESPN endpoint never receives an owner grant. MoneyPuck access
-// requires a verified OAuth execution context and the disabled-by-default flag.
+// Every MCP request requires a validated OAuth owner grant. MoneyPuck also
+// requires the configured private service binding and explicit enable flag.
 export type MoneyPuckGateway = {
  MONEYPUCK_MCP?: {callTool(name:string,args:Record<string,unknown>):Promise<string>};
  MONEYPUCK_GATEWAY_ACCESS?: string;
@@ -123,6 +123,7 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
   }
 }
 export async function handleMcp(request: Request, fetcher: typeof fetch = fetch, env:MoneyPuckGateway={},ownerAuthorized=false): Promise<Response> {
+  if(ownerAuthorized!==true)return rpcError(null,-32600,'Authentication required',401);
   const origin = request.headers.get('Origin');
   if (origin !== null && origin !== new URL(request.url).origin) return rpcError(null, -32600, 'Forbidden origin', 403);
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...headers, Allow: 'POST' } });

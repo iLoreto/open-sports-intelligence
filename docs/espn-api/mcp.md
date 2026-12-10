@@ -1,6 +1,6 @@
-# Sports Radar MCP — public read-only integration
+# Sports Radar MCP — authenticated read-only integration (candidate)
 
-The general Sports Radar MCP route is deployed and was successfully called from an installed ChatGPT connector on December 9, 2026:
+Historical baseline: the public general Sports Radar MCP route was successfully called from an installed ChatGPT connector on December 9, 2026. PR #172 changes this same URL to require OAuth for every tool; the existing no-auth connection will stop working on deployment until reconnected. No anonymous MCP tools remain:
 
 https://open-sports-intelligence.iloreto97.workers.dev/mcp
 
@@ -20,24 +20,10 @@ Leagues: nba, wnba, nfl, nhl, mlb, atp, wta, epl, champions, seriea, laliga, ufc
 
 All seven general MCP tools and 12 advertised leagues were exercised through ChatGPT. Health, live UEFA Champions League scoreboards and game summaries succeeded. Ten leagues passed representative scoreboard/schedule requests; ATP/WTA smaller requests worked but Grand Slam dates failed. NBA/NFL/NHL/MLB injury requests and NFL/MLB summaries returned generic upstream errors. The 512 KiB upstream cap is a suspected cause, not conclusively isolated. ATP/WTA individual summary calls returned HTTP 400; UFC card and fight summaries returned HTTP 404 despite scoreboard success. Soccer injury collections were empty; tennis/UFC injuries and standings lacked usable data. Sample WNBA/MLB team details lacked records. Empty results do not prove absence. Dedicated sport MCPs were not independently exercised in this audit.
 
-Track #106/#107, shared services #116, parity #117, payload normalization #118, typed errors #119 and regression #120. Sport epics and individual league acceptance tickets are linked in #106. The target is API/MCP parity with common analysis, source provenance, timestamps, bounded outputs and future server-side premium entitlements. Current generic MCP is read-only and does not authenticate subscribers; do not expose premium data until both access paths enforce entitlement checks. Refer to [AGENTS.md](../../AGENTS.md).
+Track #106/#107, shared services #116, parity #117, payload normalization #118, typed errors #119 and regression #120. Sport epics and individual league acceptance tickets are linked in #106. The target is API/MCP parity with common analysis, source provenance, timestamps, bounded outputs and future server-side premium entitlements. The owner OAuth candidate is read-only and is not a subscriber entitlement system; do not expose premium data until both access paths enforce entitlement checks. Refer to [AGENTS.md](../../AGENTS.md).
 
-## Smoke test after preview deployment
-
-```sh
-MCP_URL=https://YOUR-PREVIEW.workers.dev/mcp
-curl -fsS "$MCP_URL" -H 'Content-Type: application/json' \
-  -H 'Accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}'
-curl -fsS "$MCP_URL" -H 'Content-Type: application/json' \
-  -H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-11-25' \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-curl -fsS "$MCP_URL" -H 'Content-Type: application/json' \
-  -H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-11-25' \
-  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_scoreboard","arguments":{"league":"atp","date":"20261208"}}}'
-```
-
-Update the date to the requested league-local schedule date for a current scoreboard. Inspect tool result isError and actual event coverage, not just HTTP status.
+## Smoke tests after deployment
+The canonical OAuth resource is the fixed production `/mcp` URL. Before enabling, verify requests to that URL fail closed with 503. After owner-approved configuration, use an unauthenticated POST initialize to verify a 401 Bearer challenge, then fetch the advertised protected-resource metadata and authorization-server discovery document. Use an OAuth-capable MCP client or reconnect the existing Sports Radar plugin via CIMD to test actual owner authentication, initialization, discovery, all 17 read-only tools, invalid/expired/revoked credentials and non-owner denial. Do not place credentials in shell history, logs, source, or plugin archives. Test ESPN and MoneyPuck separately; cached query checks are not live RPC checks. No-auth smoke clients (including existing DevOps scoreboard smoke tool) must be migrated; do not reopen public MCP as a workaround. Public /health returns status only.
 
 ## Release gates
 
@@ -51,11 +37,13 @@ Update the date to the requested league-local schedule date for a current scoreb
 References: https://modelcontextprotocol.io/specification/2025-11-25/basic/transports and https://developers.openai.com/apps-sdk/.
 
 ## Owner-only Sports Radar OAuth (candidate, #122 / #128)
-The existing public /mcp retains seven ESPN tools and never receives an owner grant, even if a caller supplies an Authorization or identity header. Configure the **same** Sports Radar plugin with the owner-only MCP resource https://open-sports-intelligence.iloreto97.workers.dev/mcp/owner after approval; it exposes those seven plus ten private MoneyPuck tools. No separate plugin/Worker public URL is required. The temporary bearer-secret mechanism is removed. Private access is disabled by default; the public portal and public ESPN endpoint remain available. This is owner identity only, not subscription entitlement, and does not authorize redistribution.
+All 17 MCP tools require owner OAuth at the existing canonical https://open-sports-intelligence.iloreto97.workers.dev/mcp URL. No /mcp/owner alias or anonymous ESPN discovery/call path. The transport itself rejects requests without a validated internal owner grant. The same plugin is reconnected using OAuth; the temporary static bearer-secret mechanism is removed. The entire MCP fails closed when unconfigured or disabled. Public /health returns minimal status only. Existing portal /api/* data routes are unchanged in this focused PR and remain a separate security/entitlement task under #122; the Angular UI has not yet acquired a browser session. This is owner identity only, not subscription entitlement or redistribution approval.
 
 1. Review #123 provider rights, #124 rate limits and independent R2 security review before enabling. Create a separate GitHub OAuth app named Sports Radar Owner with homepage https://open-sports-intelligence.iloreto97.workers.dev and callback https://open-sports-intelligence.iloreto97.workers.dev/callback. GitHub is used only for read:user identity; exact owner ID/login and exact ChatGPT CIMD client/callback are enforced. Do not reuse DevOps secrets or PATs.
 2. In the existing open-sports-intelligence Worker settings, store SPORTS_GITHUB_CLIENT_ID and SPORTS_GITHUB_CLIENT_SECRET as secrets. Never put either in chat, source, plugin archives or client-side code. Verify dedicated OAUTH_KV binding (Wrangler provisions when supported; if it cannot, bind a new namespace only for Sports Radar). Keep MONEYPUCK_GATEWAY_ACCESS disabled until owner approves the access policy and production checks.
-3. Verify deployment; enable MONEYPUCK_GATEWAY_ACCESS=enabled only after review. Test public /mcp still lists seven tools even with forged headers; owner /mcp/owner without token must challenge with OAuth metadata; test discovery, wrong/expired/revoked tokens and non-owner sign-in. Use OAuth/CIMD in the existing Sports Radar plugin connection with the exact owner resource above; no GitHub client credentials in ChatGPT. Refresh tool discovery and test all 17 tools including real MoneyPuck RPC status. Cached offline-import data remains stale; analytics refuse stale data until a successful scheduled refresh.
-4. Disable flag to revoke access immediately if a rollout fails; revoke grants in the dedicated OAuth storage using approved operator procedure. Rotate GitHub app credentials if compromised. Full entitlement parity, provider data rights, live lineup coverage, and actual deployed ChatGPT acceptance remain open. No production configuration or identity credentials provisioned by this change.
+3. Verify deployment; enable MONEYPUCK_GATEWAY_ACCESS=enabled only after review. Test /mcp without a valid token refuses discovery AND calls to every tool, including ESPN, and challenges with OAuth metadata; /mcp/owner and other descendants return 404; test discovery, wrong/expired/revoked tokens and non-owner sign-in. Use OAuth/CIMD in the existing Sports Radar plugin connection with the exact owner resource above; no GitHub client credentials in ChatGPT. Refresh tool discovery and test all 17 tools including real MoneyPuck RPC status. Cached offline-import data remains stale; analytics refuse stale data until a successful scheduled refresh.
+4. Disable flag to stop all MCP access immediately if a rollout fails; revoke grants in the dedicated OAuth storage using approved operator procedure. Rotate GitHub app credentials if compromised. Full entitlement parity, provider data rights, live lineup coverage, and actual deployed ChatGPT acceptance remain open. No production configuration or identity credentials provisioned by this change.
 
 Implementation uses pinned @cloudflare/workers-oauth-provider 1.4.2, the established DevOps consent and PKCE pattern adapted without repository scopes, fixed audience and exact client checks in SDK-validated context. Shared auth refactor can follow separately; no provider analytics duplicated. CI tests mock the SDK context and GitHub identity exchange; dry bundle is not proof of live OAuth or RPC.
+
+Owner explicitly approved removing public ESPN MCP compatibility on December 9. This is a deliberate breaking authentication change. Existing no-auth ChatGPT and DevOps clients will need reconnect/migration; do not claim portal/API lockdown until browser authentication and server-side entitlement tests are complete.
