@@ -9,3 +9,8 @@ Frozen fixture tests exercise the actual Worker web and authorized MCP handlers 
 ## Remaining work
 
 Migrate portal trajectory, scanner, matchup/deep-dive, dedicated sport MCPs and MoneyPuck portal adapter to shared services without changing their domain semantics. Unify normalized analytical contracts, source/freshness/snapshot/model versions and shared cache (#121), then verify API/MCP parity across leagues. #116/#117 stay open until complete. No Novig changes. Do not treat a fixture pass as installed ChatGPT or production acceptance. DTRD, CI, independent R2 review and owner approval required.
+
+
+## Phase 2: shared dedicated-provider primitive
+
+General gateway and dedicated basketball, soccer, tennis transports use the same host-allowlisted `fetchEspnJson` and bounded reader; calendar date validation is shared. Existing caller-specific policy remains explicit: gateway 512 KiB and manual redirects (non-2xx error), dedicated 1 MiB and redirect error. Dedicated field selection, nested tennis singles normalization, historical logic, error messages and public-access default-off gates are unchanged. Gateway raw response compatibility and OAuth boundary are preserved. These adapters deliberately differ in output projection; frozen tests compare common non-market data and source, not identical raw response envelopes. No new routes, tools, cache, model changes or Live Monitor development. Five new tests in the existing web scanner test suite exercise actual dedicated/general handlers, tennis projection, limits, host allowlist, legacy failures and default-off gates. Remaining: active portal and dedicated analytics convergence, same snapshot/cache and normalized contracts. #116/#117 remain open.
