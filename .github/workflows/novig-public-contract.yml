@@ -1,0 +1,30 @@
+name: Novig public API contract
+on:
+  pull_request:
+    paths:
+      - 'apps/web/scripts/verify-novig-public*'
+      - '.github/workflows/novig-public-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test apps/web/scripts/verify-novig-public.test.mjs
+  production-public-read:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify real production quote response without credentials
+        run: node apps/web/scripts/verify-novig-public.mjs production
