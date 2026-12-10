@@ -1,0 +1,111 @@
+name: MoneyPuck private release
+on:
+  pull_request:
+    paths:
+      - 'apps/moneypuck-*/**'
+      - '.github/workflows/moneypuck-release.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/moneypuck-*/**'
+      - '.github/workflows/moneypuck-release.yml'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Private infrastructure operation
+        required: true
+        type: choice
+        options:
+          - verify
+          - bootstrap
+          - redeploy
+        default: verify
+      confirmation:
+        description: For deployment enter APPROVE-PRIVATE-MONEYPUCK after rights and duplicate-cron checks
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --experimental-strip-types --test apps/moneypuck-core/integration.test.ts
+      - run: npm ci --no-audit --no-fund
+        working-directory: apps/web
+      - name: Bundle both Workers without deployment
+        working-directory: apps/web
+        run: |
+          npx --no-install wrangler deploy --config ../moneypuck-harvester/wrangler.jsonc --dry-run --outdir /tmp/mp-harvester
+          npx --no-install wrangler deploy --config ../moneypuck-mcp/wrangler.jsonc --dry-run --outdir /tmp/mp-mcp
+  private-release:
+    needs: checks
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'iLoreto/open-sports-intelligence' && github.ref == 'refs/heads/main' && github.actor == 'iLoreto' && github.triggering_actor == 'iLoreto'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: moneypuck-private
+    concurrency:
+      group: moneypuck-private-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+        working-directory: apps/web
+      - name: Check authorization and private configuration
+        env:
+          OPERATION: ${{ inputs.operation }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          case "$OPERATION" in
+            verify) ;;
+            bootstrap|redeploy) [[ "$CONFIRMATION" == APPROVE-PRIVATE-MONEYPUCK ]] ;;
+            *) exit 1 ;;
+          esac
+          jq -e '.workers_dev == false and .preview_urls == false and (.routes // [] | length == 0) and .triggers.crons == ["0 12 * * *"] and .r2_buckets == [{"binding":"DATASETS","bucket_name":"moneypuck-data"}]' apps/moneypuck-harvester/wrangler.jsonc >/dev/null
+          jq -e '.workers_dev == false and .preview_urls == false and (.routes // [] | length == 0) and .vars.PUBLIC_ACCESS == "disabled" and .r2_buckets == [{"binding":"DATASETS","bucket_name":"moneypuck-data"}]' apps/moneypuck-mcp/wrangler.jsonc >/dev/null
+      - name: Provision private bucket (first deployment only)
+        if: inputs.operation == 'bootstrap'
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx --no-install wrangler r2 bucket create moneypuck-data
+      - name: Deploy private Workers (no public endpoint)
+        if: inputs.operation == 'bootstrap' || inputs.operation == 'redeploy'
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          npx --no-install wrangler deploy --config ../moneypuck-harvester/wrangler.jsonc
+          npx --no-install wrangler deploy --config ../moneypuck-mcp/wrangler.jsonc
+      - name: Verify deployed cron
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -fsS --max-time 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/moneypuck-harvester/schedules" | jq -e '.success == true and (.result | any(.cron == "0 12 * * *"))' >/dev/null
+      - name: Verify actual R2 snapshot and seven analytics queries
+        if: inputs.operation == 'verify'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node --experimental-strip-types apps/moneypuck-core/verify-snapshot.ts
+      - name: Record pending initial scheduled harvest
+        if: inputs.operation != 'verify'
+        run: echo 'Private deployment only. Run verify after the first scheduled harvest; do not declare production data or ChatGPT acceptance yet.' >> "$GITHUB_STEP_SUMMARY"
