@@ -33,7 +33,7 @@ NFL, MLB, UFC and boxing dedicated connectors are proposed. Preserve existing wo
 
 ## Market research integrations
 
-Kalshi and Novig are separate providers. Current Kalshi scanner uses explicit manual requests. Novig ticket-image import is present in the live monitor; this is not a live Novig quote feed. Current /api/markets/scan?provider=novig returns HTTP 501 until a verified, permitted adapter is implemented. No synthetic fallback quotes. Keep market prices separate from independent sports analysis.
+Kalshi and Novig are separate providers. Current Kalshi scanner uses explicit manual requests. The Live Monitor and its ticket-image import are retired; old bookmarks display a notice and /api/live-monitor/* returns HTTP 410. Current /api/markets/scan?provider=novig returns HTTP 501 until a verified, permitted adapter is implemented. No synthetic fallback quotes. Keep market prices separate from independent sports analysis.
 
 ## Request flow
 

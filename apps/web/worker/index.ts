@@ -1,5 +1,4 @@
 import type { MoneyPuckGateway } from './mcp.ts';
-import { readEspn, validDate as validEspnDate } from '../../sports-mcp-core/espn-service.ts';
 import { configured, isSportsOAuthPath } from './sports-oauth-flow.mjs';
 import { handleDeepDive } from './deep-dive.ts';
 import { espnScoreValue as scoreValue, espnTeamSports, getMatchupAnalysis, type EspnScore, type EspnTeamSport } from './matchup-analysis.ts';
@@ -90,33 +89,9 @@ export default {
       const {default:ownerGateway}=await import('./sports-oauth.mjs');
       return ownerGateway.fetch(request,env,ctx);
     }
-    if (url.pathname === '/api/live-monitor/scores') {
-      if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
-      const day = url.searchParams.get('date') || new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      if (!/^20\d{6}$/.test(day) || !validEspnDate(day)) return json({ error:'Invalid date' }, 400);
-      const sources = [{league:'nba',providerLeague:'nba'},{league:'nhl',providerLeague:'nhl'},{league:'soccer',providerLeague:'nations'}];
-      const responses = await Promise.all(sources.map(async ({league,providerLeague}) => {
-        const reply = await readEspn('get_scoreboard', {league:providerLeague,date:day});
-        if (!reply.ok) return {league,events:[],error:reply.value.error,source:reply.value.source,fetchedAt:reply.value.fetchedAt};
-        return {league,events:reply.value.data.events,error:null,source:reply.value.source,fetchedAt:reply.value.fetchedAt,coverage:reply.value.coverage};
-      }));
-      const failed = responses.filter(item=>item.error);
-      if (failed.length===responses.length) return json({error:'All ESPN scoreboards unavailable',sources:responses},502);
-      return json({source:'ESPN public scoreboards',fetchedAt:new Date().toISOString(),date:day,sources:responses});
-    }
-    if (url.pathname === '/api/live-monitor/trajectory') {
-      if (request.method !== 'GET') return json({error:'Method not allowed'},405);
-      const league=url.searchParams.get('league');
-      const event=url.searchParams.get('event');
-      if (!['nba','nhl','soccer'].includes(league||'') || !event || !/^[0-9]{6,12}$/.test(event)) return json({error:'Invalid league or ESPN event'},400);
-      const sport=league==='nba'?'basketball/nba':league==='nhl'?'hockey/nhl':'soccer/uefa.nations';
-      try {
-        const upstream=await fetch('https://site.api.espn.com/apis/site/v2/sports/'+sport+'/summary?event='+event,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(12000)});
-        if(!upstream.ok) return json({error:'ESPN summary HTTP '+upstream.status},502);
-        const payload=await upstream.json() as {plays?:unknown[];scoringPlays?:unknown[];boxscore?:{teams?:unknown[]}};
-        const plays=Array.isArray(payload.plays)?payload.plays:Array.isArray(payload.scoringPlays)?payload.scoringPlays:[];
-        return json({source:'ESPN',event,league,plays,teams:payload.boxscore?.teams||[],fetchedAt:new Date().toISOString()});
-      }catch(error){return json({error:error instanceof Error?error.message:'ESPN summary unavailable'},502)}
+    // The Live Monitor is retired; do not fall through to assets or ESPN.
+    if (url.pathname === '/api/live-monitor' || url.pathname.startsWith('/api/live-monitor/')) {
+      return json({ error: 'Live Monitor has been retired', code: 'LIVE_MONITOR_RETIRED' }, 410);
     }
     if (url.pathname === '/api/nba/momentum') {
       if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);

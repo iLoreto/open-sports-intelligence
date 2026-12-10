@@ -28,7 +28,7 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
   template: `
   <main class="workbench">
     <header><div class="eyebrow">OPEN SPORTS INTELLIGENCE</div><h1>Sports Research Workbench</h1></header>
-    <nav class="sports" aria-label="Workspaces"><button [class.selected]="tab() === 'research'" (click)="chooseTab('research')">Research</button><button [class.selected]="tab() === 'markets'" (click)="chooseTab('markets')">Market Scanner</button><a class="methodology-nav" href="/how-we-read-the-game.html" aria-label="Read Radar Methodology and discipline rules">Radar Methodology</a><button type="button" class="methodology-nav" (click)="openLiveMonitor()" aria-label="Open password-protected Live Monitor">📊 Live Monitor</button></nav>
+    <nav class="sports" aria-label="Workspaces"><button [class.selected]="tab() === 'research'" (click)="chooseTab('research')">Research</button><button [class.selected]="tab() === 'markets'" (click)="chooseTab('markets')">Market Scanner</button><a class="methodology-nav" href="/how-we-read-the-game.html" aria-label="Read Radar Methodology and discipline rules">Radar Methodology</a></nav>
     <nav class="league-nav" aria-label="Sports">
       <div class="league-row" *ngFor="let group of leagueGroups" role="group" [attr.aria-label]="group.label">
         <span class="league-heading" aria-hidden="true">{{ group.label }}</span>
@@ -224,12 +224,6 @@ export class AppComponent {
       if (id === this.scanId && this.tab() === 'markets' && this.provider() === 'kalshi') this.scanResult.set(body);
     } catch(e) { if (id === this.scanId) this.scanError.set(e instanceof Error ? e.message : 'Scan unavailable'); }
     finally { if (id === this.scanId) this.scanLoading.set(false); }
-  }
-  openLiveMonitor(): void {
-    const password = window.prompt('Enter Live Monitor password');
-    if (password === null) return;
-    if (password !== 'XTBY') { window.alert('Incorrect password.'); return; }
-    window.location.assign('/live-monitor.html');
   }
   readonly buildId = BUILD_ID;
   readonly leagueGroups: { label: string; leagues: LeagueOption[] }[] = [
