@@ -6,7 +6,7 @@ import { parseCsv, projectCsv, seasonFor, manifestKey, type WriteBucket } from '
 const now=new Date('2026-12-08T12:00:00Z');
 const teamNames=['BOS','NYR',...Array.from({length:30},(_,i)=>'X'+String.fromCharCode(65+Math.floor(i/26))+String.fromCharCode(65+i%26))];
 const csvs={
- teams:['team,situation,games_played,iceTime,xGoalsFor,xGoalsAgainst',...teamNames.flatMap(t=>['5on5','5on4','4on5'].map(s=>[t,s,20,36000,30,20].join(',')))].join('\n'),
+ teams:['team,season,name,team,position,situation,games_played,iceTime,xGoalsFor,xGoalsAgainst',...teamNames.flatMap(t=>['5on5','5on4','4on5'].map(s=>[t,2026,t,t,'Team',s,20,36000,30,20].join(',')))].join('\n'),
  skaters:['team,situation,name,playerId,I_F_xGoals',...Array.from({length:300},(_,i)=>'BOS,all,Player '+i+','+i+','+i)].join('\n'),
  lines:['team,situation,name,lineId,position,season,games_played,icetime,xGoalsFor,xGoalsAgainst,corsiPercentage,fenwickPercentage',...teamNames.flatMap((team,i)=>[team+',5on5,Forward-Test-Three,'+(100+i)+',line,2026,20,3600,3,2,0.55,0.54',team+',5on5,Defense-Test,'+(200+i)+',pairing,2026,20,7200,4,5,0.48,0.49'])].join('\n'),
  goalies:['team,situation,name,playerId,goals,xGoals',...Array.from({length:30},(_,i)=>'NYR,all,Goalie '+i+','+i+',10,12')].join('\n')
@@ -153,4 +153,13 @@ test('a failure on fourth dataset never publishes incomplete snapshot',async()=>
  const {bucket,data}=memoryBucket();const calls:string[]=[];
  await assert.rejects(harvest(bucket,async input=>String(input).endsWith('lines.csv')?new Response('down',{status:503}):fixtureFetch(calls)(input),now),/503/);
  assert.equal(data.has(manifestKey),false);assert.equal(calls.length,3);
+});
+
+test('MoneyPuck duplicate team header is accepted only if both values agree',()=>{
+ const projected=projectCsv(csvs.teams,'teams');
+ assert.equal(projected[0].team,'BOS');
+ assert.throws(()=>projectCsv(csvs.teams.replace('BOS,2026,BOS,BOS,','BOS,2026,BOS,NYR,'),'teams'),/Conflicting duplicate team/);
+ const unrelated=csvs.teams.replace('team,season,name,team,position','team,season,name,name,position');
+ assert.throws(()=>projectCsv(unrelated,'teams'),/Unexpected duplicate teams/);
+ assert.throws(()=>projectCsv('team,team,situation\nBOS,BOS,all','skaters'),/Unexpected duplicate skaters/);
 });

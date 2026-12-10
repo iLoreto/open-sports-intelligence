@@ -15,7 +15,9 @@ export async function harvest(bucket:WriteBucket,fetcher:typeof fetch=fetch,now=
   for(const kind of kinds){
     const source=sourceUrl(season,kind);
     const csv=await boundedCsv(await fetcher(source,{headers:{Accept:'text/csv'},redirect:'error',signal:AbortSignal.timeout(30000)}));
-    const rows=projectCsv(csv,kind);
+    let rows;
+    try{rows=projectCsv(csv,kind);}catch(error){throw Error('MoneyPuck '+kind+'.csv validation failed: '+(error instanceof Error?error.message:'unknown error'));}
+
     await bucket.put(prefix+'/'+kind+'.csv',csv);
     await bucket.put(prefix+'/'+kind+'.json',JSON.stringify(rows));
     datasets[kind]={source,rows:rows.length,bytes:new TextEncoder().encode(csv).byteLength};
