@@ -627,15 +627,13 @@ test('shared service and MCP reject oversized or invalid JSON',async t=>{
   if(!direct.ok)assert.equal(JSON.parse(r.content[0].text).error,direct.value.error);
  }
 });
-test('retired monitor APIs return explicit 410 without provider or asset calls',async t=>{
+test('removed monitor APIs use normal not-found handling without provider calls',async t=>{
  const upstream=t.mock.method(globalThis,'fetch',async()=>{throw Error('No upstream calls allowed')});
  const assets={fetch:async()=>{throw Error('No asset fallback allowed')}};
- for(const path of ['/api/live-monitor','/api/live-monitor/scores?date=20261209','/api/live-monitor/trajectory?league=nba&event=401909296','/api/live-monitor/other']){
-  for(const method of ['GET','POST','DELETE']){
-   const response=await worker.fetch(new Request('https://sport.example'+path,{method}),{ASSETS:assets});
-   assert.equal(response.status,410);assert.match(response.headers.get('Cache-Control')??'',/no-store/);
-   const payload=await response.json() as any;assert.equal(payload.code,'LIVE_MONITOR_RETIRED');
-  }
+ for(const path of ['/api/live-monitor/scores?date=20261209','/api/live-monitor/trajectory?league=nba&event=401909296','/api/nba/momentum']){
+  const response=await worker.fetch(new Request('https://sport.example'+path),{ASSETS:assets});
+  assert.equal(response.status,404);
+  assert.deepEqual(await response.json(),{error:'Not found'});
  }
  assert.equal(upstream.mock.callCount(),0);
 });
