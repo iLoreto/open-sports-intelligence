@@ -4,7 +4,7 @@
 
 Software should make people's lives better, not worse.
 
-**Market scanning is manual only.** No automatic market polling or invented 30-minute price history. The current Kalshi scanner works via the configured adapter; Novig ticket-image import exists, but live Novig market scans are not yet configured. See [architecture](docs/architecture.md) and [master roadmap #106](https://github.com/iLoreto/open-sports-intelligence/issues/106).
+**Market scanning is manual only.** No automatic market polling or invented 30-minute price history. The current Kalshi scanner works via the configured adapter; live Novig market scans are not yet configured. See [architecture](docs/architecture.md) and [master roadmap #106](https://github.com/iLoreto/open-sports-intelligence/issues/106).
 
 ## Start here — sports fans using ChatGPT
 
@@ -21,7 +21,7 @@ The general Sports Radar MCP endpoint is `https://open-sports-intelligence.ilore
 ## Current behavior
 
 - Select a provider and explicitly press **Scan** to request a new market snapshot. The scanner calls `POST /api/markets/scan`.
-- Kalshi is the configured market-scan provider. Novig is supported for user-supplied ticket-image import in the live monitor; the live public market-data adapter remains unconfigured and returns HTTP 501 rather than substitute quotes.
+- Kalshi is the configured market-scan provider. The Novig public market-data adapter remains unconfigured and returns HTTP 501 rather than substitute quotes.
 - Choose the requested ask-price range in the UI. Scans use bounded Kalshi event/market pagination; results can have partial coverage and are **not** a complete simultaneous snapshot of every market.
 - The NBA comparison desk uses ESPN team schedules for completed-game research. The portal's tennis research provider remains unconfigured; the general MCP returns some ATP/WTA scoreboards with documented coverage and payload failures.
 - `GET /api/health` reports `backgroundScanning: false`.
