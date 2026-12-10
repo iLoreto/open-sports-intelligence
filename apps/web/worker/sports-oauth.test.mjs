@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {ORIGIN,RESOURCE,owner,allowedClient,githubAuthorizeUrl,authHandler,apiHandler,createGateway,upstreamIdentity} from './sports-oauth-flow.mjs';
 const worker=createGateway({fetch(){throw Error('Disabled gateway must never contact OAuth runtime')}});
 const client={clientId:'https://chatgpt.com/oauth/client.json',redirectUri:'https://chatgpt.com/connector_platform_oauth_redirect',scope:['sports:read']};
@@ -13,8 +14,14 @@ test('immutable owner identity and exact client/redirect',()=>{
  assert.equal(allowedClient({...client,redirectUri:'https://evil.example/'}),false);
  assert.equal(allowedClient({...client,clientId:'https://evil.example/client.json'}),false);
 });
+test('production deploy enables owner OAuth gateway and branch previews disable it',()=>{
+ const config=JSON.parse(readFileSync(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
+ assert.equal(config.keep_vars,true);
+ assert.equal(config.vars.MONEYPUCK_GATEWAY_ACCESS,'enabled');
+ assert.equal(config.previews.vars.MONEYPUCK_GATEWAY_ACCESS,'disabled');
+});
 test('disabled or incomplete service is closed even for OAuth discovery',async()=>{
- for(const env of [{}, {...e,MONEYPUCK_GATEWAY_ACCESS:'disabled'},{...e,OAUTH_KV:undefined}]){
+ for(const env of [{}, {...e,MONEYPUCK_GATEWAY_ACCESS:undefined}, {...e,MONEYPUCK_GATEWAY_ACCESS:'disabled'}, {...e,SPORTS_GITHUB_CLIENT_ID:undefined}, {...e,SPORTS_GITHUB_CLIENT_SECRET:undefined}, {...e,MONEYPUCK_MCP:undefined}, {...e,OAUTH_KV:undefined}]){
   assert.equal((await worker.fetch(new Request(ORIGIN+'/.well-known/oauth-authorization-server'),env,{})).status,503);
   assert.equal((await worker.fetch(new Request(RESOURCE),env,{})).status,503);
  }
