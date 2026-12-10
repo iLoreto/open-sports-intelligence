@@ -16,7 +16,6 @@ export async function seedInitial(bucket:WriteBucket,assertNoHarvester:()=>Promi
 
 // Operator-staged data is not a provider refresh. Keep the provider attempt
 // marker untouched; validate all CSVs before writing any snapshot.
-export const recoveryKey='moneypuck-recovery.json';
 export async function recoverInitial(bucket:WriteBucket,assertNoHarvester:()=>Promise<void>,now=new Date()){
   if(await bucket.get(manifestKey)){
     const manifest=await readManifest(bucket);
@@ -25,20 +24,21 @@ export async function recoverInitial(bucket:WriteBucket,assertNoHarvester:()=>Pr
   }
   await assertNoHarvester();
   const season=seasonFor(now);
-  const object=await bucket.get(recoveryKey);
-  if(!object)throw Error('Missing '+recoveryKey);
-  const raw=await object.text();
-  if(new TextEncoder().encode(raw).byteLength>90*1024*1024)throw Error('Recovery bundle exceeds size limit');
-  const bundle=JSON.parse(raw);
-  if(bundle?.version!==1||bundle.season!==season||!bundle.datasets||typeof bundle.datasets!=='object'||Array.isArray(bundle.datasets)||Object.keys(bundle.datasets).length!==kinds.length)throw Error('Invalid recovery bundle or season');
   const files=new Map<string,string>();
+  // Use the original four provider CSVs at the private bucket root.
+  // The previous JSON recovery object is deliberately ignored.
   for(const kind of kinds){
-    const csv=bundle.datasets[kind];
-    if(typeof csv!=='string'||new TextEncoder().encode(csv).byteLength>20*1024*1024)throw Error('Missing or oversized recovery '+kind+'.csv');
+    const key=kind+'.csv';
+    const object=await bucket.get(key);
+    if(!object)throw Error('Missing recovery object: '+key);
+    const csv=await object.text();
+    const bytes=new TextEncoder().encode(csv).byteLength;
+    if(bytes===0)throw Error('Empty recovery object: '+key+' (0 bytes)');
+    if(bytes>20*1024*1024)throw Error('Oversized recovery object: '+key);
     const records=parseCsv(csv),header=records.shift();
     const index=header?.indexOf('season')??-1;
     if(index<0||!records.length||records.some(row=>row[index]!==String(season)))throw Error('Recovery '+kind+' season mismatch');
-    projectCsv(csv,kind);
+    try{projectCsv(csv,kind);}catch(error){throw Error('Recovery '+key+' validation failed: '+(error instanceof Error?error.message:'unknown error'));}
     files.set(sourceUrl(season,kind),csv);
   }
   const offline:typeof fetch=async input=>{

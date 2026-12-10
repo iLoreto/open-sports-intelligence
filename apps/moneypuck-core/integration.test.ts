@@ -165,12 +165,13 @@ test('MoneyPuck duplicate team header is accepted only if both values agree',()=
 });
 
 test('offline recovery preserves cooldown and stays stale until provider refresh',async t=>{
- const {recoverInitial,recoveryKey}=await import('../moneypuck-harvester/seed.ts');
+ const {recoverInitial}=await import('../moneypuck-harvester/seed.ts');
  const {verifySnapshot}=await import('./verify-snapshot.ts');
  const {bucket,data}=memoryBucket();
  const datasets={...csvs};
  for(const kind of ['skaters','goalies'] as const)datasets[kind]=csvs[kind].split('\n').map((row,i)=>row+','+(i?'2026':'season')).join('\n');
- data.set(recoveryKey,JSON.stringify({version:1,season:2026,datasets}));
+ for(const [kind,csv] of Object.entries(datasets))data.set(kind+'.csv',csv);
+ data.set('moneypuck-recovery.json',''); // obsolete empty bundle must not block recovery
  const attempt=JSON.stringify({attemptedAt:now.toISOString()});
  data.set(attemptKey,attempt);
  const blocked=t.mock.method(globalThis,'fetch',async()=>{throw Error('No upstream calls');});
@@ -190,10 +191,28 @@ test('offline recovery preserves cooldown and stays stale until provider refresh
  await assert.rejects(recoverInitial(bucket,async()=>{},new Date(+now+24*3600000)),/Refusing to replace/);
 });
 test('offline recovery rejects absent or wrong-season staging without publishing',async()=>{
- const {recoverInitial,recoveryKey}=await import('../moneypuck-harvester/seed.ts');
+ const {recoverInitial}=await import('../moneypuck-harvester/seed.ts');
  const {bucket,data}=memoryBucket();
- await assert.rejects(recoverInitial(bucket,async()=>{},now),/Missing moneypuck-recovery/);
- data.set(recoveryKey,JSON.stringify({version:1,season:2026,datasets:{...csvs,teams:csvs.teams.replaceAll('2026','2025')}}));
+ await assert.rejects(recoverInitial(bucket,async()=>{},now),/Missing recovery object: teams.csv/);
+ data.set('teams.csv',csvs.teams.replaceAll('2026','2025'));
  await assert.rejects(recoverInitial(bucket,async()=>{},now),/season mismatch/);
  assert.equal(data.has(manifestKey),false);
+});
+test('direct recovery rejects empty or missing fourth CSV before writing any snapshot',async()=>{
+ const {recoverInitial}=await import('../moneypuck-harvester/seed.ts');
+ const {bucket,data}=memoryBucket();
+ const datasets={...csvs};
+ for(const kind of ['skaters','goalies'] as const)datasets[kind]=csvs[kind].split('\n').map((row,i)=>row+','+(i?'2026':'season')).join('\n');
+ for(const [kind,csv] of Object.entries(datasets))data.set(kind+'.csv',csv);
+ data.set('lines.csv','');
+ const attempt=JSON.stringify({attemptedAt:now.toISOString()});
+ data.set(attemptKey,attempt);
+ const blocked=async()=>{};
+ await assert.rejects(recoverInitial(bucket,blocked,now),/Empty recovery object: lines.csv/);
+ assert.equal([...data.keys()].some(key=>key.startsWith('snapshots/')),false);
+ assert.equal(data.has(manifestKey),false);
+ data.delete('lines.csv');
+ await assert.rejects(recoverInitial(bucket,blocked,now),/Missing recovery object: lines.csv/);
+ assert.equal(data.get(attemptKey),attempt);
+ assert.equal([...data.keys()].some(key=>key.startsWith('snapshots/')),false);
 });
