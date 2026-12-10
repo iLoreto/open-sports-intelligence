@@ -20,6 +20,7 @@ on:
           - bootstrap
           - redeploy
           - recover
+          - mcp-only
         default: verify
       confirmation:
         description: For deployment enter APPROVE-PRIVATE-MONEYPUCK after rights and duplicate-cron checks
@@ -72,7 +73,7 @@ jobs:
           set -euo pipefail
           case "$OPERATION" in
             verify) ;;
-            bootstrap|redeploy|recover) [[ "$CONFIRMATION" == APPROVE-PRIVATE-MONEYPUCK ]] ;;
+            bootstrap|redeploy|recover|mcp-only) [[ "$CONFIRMATION" == APPROVE-PRIVATE-MONEYPUCK ]] ;;
             *) exit 1 ;;
           esac
           jq -e '.workers_dev == false and .preview_urls == false and (.routes // [] | length == 0) and .triggers.crons == ["0 12 * * *"] and .r2_buckets == [{"binding":"DATASETS","bucket_name":"moneypuck-data"}]' apps/moneypuck-harvester/wrangler.jsonc >/dev/null
@@ -96,6 +97,22 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node --experimental-strip-types apps/moneypuck-harvester/seed.ts --recover
+      - name: Preflight existing snapshot for MCP-only deployment (read-only)
+        if: inputs.operation == 'mcp-only'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node --experimental-strip-types apps/moneypuck-core/verify-snapshot.ts --allow-offline
+      - name: Deploy private MCP RPC Worker only (no public endpoint)
+        if: inputs.operation == 'mcp-only'
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          jq -e '.name == "moneypuck-mcp" and .main == "entrypoint.mjs" and (.triggers.crons // [] | length == 0)' ../moneypuck-mcp/wrangler.jsonc >/dev/null
+          npx --no-install wrangler deploy --config ../moneypuck-mcp/wrangler.jsonc
       - name: Deploy private Workers (no public endpoint)
         if: inputs.operation == 'bootstrap' || inputs.operation == 'redeploy' || inputs.operation == 'recover'
         working-directory: apps/web
@@ -118,9 +135,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          if [[ "${{ inputs.operation }}" == recover ]]; then
+          if [[ "${{ inputs.operation }}" == recover || "${{ inputs.operation }}" == mcp-only ]]; then
             node --experimental-strip-types apps/moneypuck-core/verify-snapshot.ts --allow-offline
-            echo 'Offline recovery validated. Data remains stale until the first successful provider harvest.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Snapshot integrity and ten cached queries verified. Offline-import data, if present, remains stale; deployed RPC transport acceptance is separate.' >> "$GITHUB_STEP_SUMMARY"
           else
             node --experimental-strip-types apps/moneypuck-core/verify-snapshot.ts
           fi
