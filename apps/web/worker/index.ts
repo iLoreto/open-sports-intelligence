@@ -1,4 +1,5 @@
 import type { MoneyPuckGateway } from './mcp.ts';
+import { readEspn, validDate as validEspnDate } from '../../sports-mcp-core/espn-service.ts';
 import { configured, isSportsOAuthPath } from './sports-oauth-flow.mjs';
 import { handleDeepDive } from './deep-dive.ts';
 import { espnScoreValue as scoreValue, espnTeamSports, getMatchupAnalysis, type EspnScore, type EspnTeamSport } from './matchup-analysis.ts';
@@ -92,16 +93,12 @@ export default {
     if (url.pathname === '/api/live-monitor/scores') {
       if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
       const day = url.searchParams.get('date') || new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      if (!/^20\d{6}$/.test(day)) return json({ error: 'Invalid date' }, 400);
-      const sources = [{league:'nba',path:'basketball/nba'},{league:'nhl',path:'hockey/nhl'},{league:'soccer',path:'soccer/uefa.nations'}];
-      const responses = await Promise.all(sources.map(async ({league,path}) => {
-        try {
-          const response = await fetch('https://site.api.espn.com/apis/site/v2/sports/'+path+'/scoreboard?dates='+day+'&limit=100',{headers:{Accept:'application/json'},signal:AbortSignal.timeout(12000)});
-          if (!response.ok) throw new Error('ESPN HTTP '+response.status);
-          const data = await response.json() as {events?:unknown[]};
-          if (!Array.isArray(data.events)) throw new Error('Missing ESPN events');
-          return {league,events:data.events,error:null};
-        } catch(error) {return {league,events:[],error:error instanceof Error?error.message:'ESPN unavailable'};}
+      if (!/^20\d{6}$/.test(day) || !validEspnDate(day)) return json({ error:'Invalid date' }, 400);
+      const sources = [{league:'nba',providerLeague:'nba'},{league:'nhl',providerLeague:'nhl'},{league:'soccer',providerLeague:'nations'}];
+      const responses = await Promise.all(sources.map(async ({league,providerLeague}) => {
+        const reply = await readEspn('get_scoreboard', {league:providerLeague,date:day});
+        if (!reply.ok) return {league,events:[],error:reply.value.error,source:reply.value.source,fetchedAt:reply.value.fetchedAt};
+        return {league,events:reply.value.data.events,error:null,source:reply.value.source,fetchedAt:reply.value.fetchedAt,coverage:reply.value.coverage};
       }));
       const failed = responses.filter(item=>item.error);
       if (failed.length===responses.length) return json({error:'All ESPN scoreboards unavailable',sources:responses},502);
