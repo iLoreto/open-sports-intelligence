@@ -1,6 +1,8 @@
 // Private owner-only DevOps MCP; never mount on the public Sports Radar worker.
 const REPO = 'iLoreto/open-sports-intelligence';
-const API = 'https://api.github.com/repos/' + REPO;
+const GITHUB_API = 'https://api.github.com';
+const API = GITHUB_API + '/repos/' + REPO;
+const OWNER_LOGIN = 'iLoreto', OWNER_ID = 6209829;
 const RADAR = 'https://open-sports-intelligence.iloreto97.workers.dev';
 const READ = 'devops:read', WRITE = 'devops:write';
 const headers = {'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
@@ -19,6 +21,7 @@ const schemas = [
  ['plan_branch_deletion','Check merged ancestry, branch protection and open PRs; produce exact confirmation.',{branch:str},false],
  ['delete_branch','Request owner-approved deletion of ONE merged branch via a SHA-leased GitHub Actions job. Dispatch is not deletion. Never call without explicit owner authorization for the exact branch and SHA.',{branch:str,expected_sha:str,confirmation:str},true],
  ['update_repository_description','Update repository About description after explicit owner authorization for the exact old and new text.',{expected_description:str,description:str,confirmation:str},true],
+ ['create_repository','Create one new repository under iLoreto only. Require explicit owner approval for the exact name, visibility, license and description. No updates to existing repositories. Do not retry an uncertain result.',{name:str,description:str,visibility:{type:'string',enum:['public','private']},license:{type:'string',enum:['mit','none']},confirmation:str},true],
  ['get_deployment_status','Return GitHub deployment records and status; not proof of live Cloudflare health.',{},false],
  ['run_smoke_tests','Probe the fixed Sports Radar production health and scoreboard MCP using the selected league/date.',{league:{type:'string',enum:['nba','nhl','champions']},date:str},false]
 ];
@@ -46,10 +49,10 @@ async function authenticate(req,e,fetcher){
  if(e.OAUTH_ALLOWED_CLIENT_ID&&p.client_id!==e.OAUTH_ALLOWED_CLIENT_ID)return null;
  return new Set(typeof p.scope==='string'?p.scope.split(/\s+/):[]);
 }
-function gh(e,fetcher,token=e.GITHUB_READ_TOKEN) {
+function gh(e,fetcher,token=e.GITHUB_READ_TOKEN,base=API) {
  if(!token)fail('GitHub credential not configured');
  return async (path,method='GET',body)=>{
-  const r=await fetcher(API+path,{method,headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'iloreto-devops-mcp','Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),redirect:'manual',signal:AbortSignal.timeout(12000)});
+  const r=await fetcher(base+path,{method,headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'iloreto-devops-mcp','Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),redirect:'manual',signal:AbortSignal.timeout(12000)});
   if(!r.ok)fail('GitHub HTTP '+r.status);
   return r.status===204?null:bounded(r);
  };
@@ -98,6 +101,21 @@ async function execute(name,a,e,fetcher){
   const updated=await gh(e,fetcher,e.GITHUB_METADATA_TOKEN)('','PATCH',{description:a.description});
   if(updated?.description!==a.description)fail('Description update not verified');
   audit(name,'updated');return {repository:REPO,description:updated.description,updated:true};
+ }
+ case 'create_repository':{
+  if(e.DEVOPS_WRITES!=='enabled'||e.DEVOPS_REPOSITORY_CREATION!=='enabled')fail('Repository creation disabled');
+  if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(a.name)||a.name.endsWith('.')||a.name.toLowerCase().endsWith('.git')||!a.description.trim()||a.description.length>350||/[\x00-\x1f\x7f]/.test(a.description)||!['public','private'].includes(a.visibility)||!['mit','none'].includes(a.license))fail('Invalid repository parameters');
+  const expected='CREATE '+OWNER_LOGIN+'/'+a.name+' '+a.visibility+' LICENSE '+a.license+' DESCRIPTION '+a.description;
+  if(a.confirmation!==expected)fail('Exact owner confirmation required');
+  if(!e.GITHUB_REPOSITORY_CREATION_TOKEN)fail('GitHub credential not configured');
+  const create=gh(e,fetcher,e.GITHUB_REPOSITORY_CREATION_TOKEN,GITHUB_API);
+  const identity=await create('/user');
+  if(identity?.id!==OWNER_ID||identity?.login?.toLowerCase()!==OWNER_LOGIN.toLowerCase())fail('Repository creation credential owner mismatch');
+  // GitHub POST refuses duplicate repository names. Never patch an existing repository or retry a failed/uncertain POST.
+  const result=await create('/user/repos','POST',{name:a.name,description:a.description,private:a.visibility==='private',auto_init:true,...(a.license==='mit'?{license_template:'mit'}:{}),has_issues:true,has_wiki:false});
+  if(!Number.isSafeInteger(result?.id)||result?.owner?.id!==OWNER_ID||result?.full_name?.toLowerCase()!==(OWNER_LOGIN+'/'+a.name).toLowerCase()||result?.private!==(a.visibility==='private')||result?.description!==a.description)fail('Repository creation response not verified');
+  audit(name,'created',{new_repository:result.full_name,repository_id:result.id,visibility:a.visibility});
+  return {created:true,repository:result.full_name,id:result.id,visibility:a.visibility,url:'https://github.com/'+OWNER_LOGIN+'/'+a.name,default_branch:result.default_branch??null,requested_license:a.license,note:'Verify initialized files and grant the GitHub connector access separately if needed.'};
  }
  case 'get_deployment_status':{
   const d=await read('/deployments?per_page=5');if(!Array.isArray(d))fail('Unexpected deployments response');
@@ -152,6 +170,6 @@ export async function handleAuthorized(req,e,scopes,fetcher=fetch){
  const def=schemas.find(x=>x[0]===msg.params?.name),a=msg.params?.arguments??{};
  if(!def||!object(a)||Object.keys(a).length!==Object.keys(def[2]).length||Object.keys(def[2]).some(k=>!Object.hasOwn(a,k)||typeof a[k]!=='string'))return error(-32602,'Invalid tool arguments');
  if(def[3]&&!scopes.has(WRITE))return json({error:'Insufficient scope'},403,{'WWW-Authenticate':challenge(e,READ+' '+WRITE,'insufficient_scope')});
- try{const value=await execute(def[0],a,e,fetcher);return reply({content:[{type:'text',text:JSON.stringify(value)}],isError:false});}catch(err){audit(def[0],'failed');const message=err instanceof Error?err.message:'';const safe=/^(GitHub HTTP \d+|Sports Radar (?:health|MCP) HTTP \d+|Invalid branch|Branch not in removable namespace|Unexpected repository or branch response|Unexpected PR response|Unexpected branches response|Unexpected branch record|Writes disabled|Exact owner confirmation required|Branch not eligible or tip changed|Metadata writes disabled|Invalid description or confirmation|Repository description changed|Description update not verified|GitHub credential not configured|Owner approval environment not configured|Unexpected deployments response|Invalid deployment ID|Invalid league or date|Sports Radar MCP tool failed|Sports Radar response invalid|Payload too large|Missing response body)$/.test(message)?message:'Upstream request failed';return reply({content:[{type:'text',text:JSON.stringify({error:safe})}],isError:true});}
+ try{const value=await execute(def[0],a,e,fetcher);return reply({content:[{type:'text',text:JSON.stringify(value)}],isError:false});}catch(err){audit(def[0],'failed');const message=err instanceof Error?err.message:'';const safe=/^(GitHub HTTP \d+|Sports Radar (?:health|MCP) HTTP \d+|Invalid branch|Branch not in removable namespace|Unexpected repository or branch response|Unexpected PR response|Unexpected branches response|Unexpected branch record|Writes disabled|Exact owner confirmation required|Branch not eligible or tip changed|Metadata writes disabled|Repository creation disabled|Invalid repository parameters|Repository creation credential owner mismatch|Repository creation response not verified|Invalid description or confirmation|Repository description changed|Description update not verified|GitHub credential not configured|Owner approval environment not configured|Unexpected deployments response|Invalid deployment ID|Invalid league or date|Sports Radar MCP tool failed|Sports Radar response invalid|Payload too large|Missing response body)$/.test(message)?message:'Upstream request failed';return reply({content:[{type:'text',text:JSON.stringify({error:safe})}],isError:true});}
 }
 export default {fetch(request,env){return handle(request,env);}};
