@@ -1,4 +1,4 @@
-import { readUfcStatsSnapshot, type UFCStatsStorage } from '../../sports-mcp-core/ufcstats-service.ts';
+import { readUfcStatsSnapshot, initializeUfcStatsSchema, ufcStatsSchemaStatus, type UFCStatsStorage } from '../../sports-mcp-core/ufcstats-service.ts';
 import { tools as moneyPuckTools } from '../../moneypuck-mcp/index.ts';
 // Stateless Streamable HTTP MCP adapter (2025-11-25 and compatible legacy versions).
 // Authenticated read-only sports data. Never proxy caller-supplied URLs, credentials or headers.
@@ -70,7 +70,7 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
     const response = await readUfcStatsSnapshot(args, env);
     return result(response.value, !response.ok);
   }
-  if (name === 'get_health') return result({ status: 'ok', transport: 'streamable-http', provider: 'ESPN public JSON', leagues: Object.keys(leagues), upstreamChecked: false });
+  if (name === 'get_health') return result({ status: 'ok', transport: 'streamable-http', provider: 'ESPN public JSON', leagues: Object.keys(leagues), upstreamChecked: false, ufcstats: { schema: await ufcStatsSchemaStatus(env), accessEnabled: env.UFCSTATS_SNAPSHOT_ACCESS === 'enabled', live: false } });
   if (typeof args.league !== 'string' || !Object.hasOwn(leagues, args.league)) return result({ error: 'Unsupported league' }, true);
   const response = await readEspn(name, args, fetcher);
   return result(response.value, !response.ok);
@@ -98,6 +98,8 @@ export async function handleMcp(request: Request, fetcher: typeof fetch = fetch,
   if (!isObject(params)) return rpcError(requestId, -32602, 'Invalid parameters');
   if (method === 'initialize') {
     if (typeof params.protocolVersion !== 'string') return rpcError(requestId, -32602, 'Missing protocol version');
+    // Owner-approved fixed internal storage bootstrap; no callable write tool.
+    await initializeUfcStatsSchema(env);
     return rpcResult(requestId, { protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
       capabilities: { tools: {} }, serverInfo: { name: 'open-sports-intelligence', version: '0.1.0' },
       instructions: authorized(env,ownerAuthorized)?'Read-only ESPN and cached MoneyPuck sports research. Credit MoneyPuck.com, report snapshot time and stale status. Historical lines are not confirmed lineups. Never infer missing live stats.':'Read-only ESPN sports research. Report source and retrieval time; never infer missing scores or complete coverage.' });
