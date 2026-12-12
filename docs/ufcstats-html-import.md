@@ -75,3 +75,16 @@ Regression coverage includes SQLite execution of exported INSERT and migration, 
 After the owner-approved deployment, refresh Sports Radar discovery to initiate the authenticated handshake and call get_health. Its ufcstats.schema must be ready (other states: missing, mismatch, unavailable); accessEnabled remains false until real data and rights gates are satisfied. get_health checks schema read-only and does not create tables. CI tests the actual SQL against SQLite, confirms migration text parity and idempotence, tests anonymous denial and existing-data preservation. Production D1 acceptance still requires the live owner handshake and status check; no captured records are inserted by this migration.
 
 UFCStats direct fighter and completed-event pages were rechecked on 2026-12-12 after #195 and still return JavaScript browser verification, not usable statistics. Do not circumvent or silently substitute ESPN. Data acquisition and actual production import remain separate blockers.
+
+## Direct acquisition candidate (supersedes offline-only acquisition)
+
+`python -m scripts.ufcstats_harvest` now connects the direct HTTPS fetch path to the existing parser, validated SQLite/D1 SQL export and optional Wrangler publishing. It accepts canonical UFCStats event, fight or fighter IDs, follows only event-to-fight-to-fighter references, deduplicates, caps requests at 80, spaces requests by two seconds, refuses redirects, and stops on any source/parse error without publishing partial acquisitions. It uses no ESPN data, proxy rotation, browser challenge solver, new MCP server or new token. No schedule or production enablement is added while upstream access is blocked.
+
+After obtaining actual permission covering automated acquisition and storage, and confirming the upstream provides the requested HTML without challenge bypass:
+
+```sh
+python -m scripts.ufcstats_harvest --event-id ACTUAL_16_HEX_ID --permission-reference APPROVAL_REFERENCE --output snapshots.sql
+# Add --publish only with an existing authorized Wrangler session and after real layout validation.
+```
+
+The permission reference is an operator attestation, not proof or a grant of rights. The SQL includes only the existing fixed schema and normalized snapshots. Optional publishing uses the existing DB binding name and Wrangler authorization; no automatic retry or overwrite. D1 acceptance, owner MCP initialization, and `get_ufcstats_snapshot` on actual imported IDs remain required before enabling snapshot access. The current snapshot schema does not expose full fighter history or reliable round classification. Direct acquisition remains unverified: on 2026-12-12 the public completed events page returned browser verification and UFC published terms restrict automated collection. Synthetic CI tests do not demonstrate live upstream access. Do not merge as a completed live service until permission, real HTML, D1 publishing and MCP readback are verified.
