@@ -39,6 +39,31 @@ jobs:
       - run: python -m pip install playwright==1.51.0
       - run: python -m playwright install --with-deps chromium
       - run: python -m unittest scripts.test_ufcstats_html_import scripts.test_ufcstats_harvest -v
+      - name: Live UFCStats browser accessibility preflight (no storage)
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 2
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          url = "https://ufcstats.com/fighter-details/07225ba28ae309b6"
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              try:
+                  page = browser.new_page()
+                  response = page.goto(url, wait_until="domcontentloaded", timeout=20000)
+                  print("Navigation HTTP:", response.status if response else None)
+                  print("Page title:", page.title()[:120])
+                  if not response or response.status >= 400:
+                      raise SystemExit("Source refused or failed navigation")
+                  page.locator(".b-content__title-highlight").first.wait_for(state="attached", timeout=15000)
+                  if page.url.rstrip("/") not in (url, url.replace("://", "://www.", 1)):
+                      raise SystemExit("Unexpected destination")
+                  if "SLpM" not in page.locator("body").inner_text():
+                      raise SystemExit("Expected statistics section not present")
+                  print("PASS: normal browser reached expected fighter statistics markup")
+              finally:
+                  browser.close()
+          PY
       - name: Authorized live UFCStats smoke test (no remote writes)
         if: github.event_name == 'workflow_dispatch' && inputs.fighter_id != ''
         env:
