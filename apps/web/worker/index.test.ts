@@ -899,3 +899,89 @@ test('UFC profile fails identity mismatch and invalid arguments; missing metrics
   const failed=await readEspn('get_ufc_fighter_profile',args,async()=>new Response('unavailable',{status:403}));
   assert.equal(failed.ok,false);if(!failed.ok)assert.match(failed.value.error,/403/);
 });
+
+
+test('UFC automatic history follows exact UID index, Pacific dates and completed scoreboard IDs',async t=>{
+  const {readEspn}=await import('../../sports-mcp-core/espn-service.ts');
+  const uid=(card:string,bout:string)=>'s:3301~l:3321~e:'+card+'~c:'+bout;
+  const a=uid('100','11'),b=uid('101','12'),future=uid('102','13'),wrong=uid('103','14'),bad=uid('104','15');
+  const entry=(key:string,id:string,gameDate:string,opponentId='456')=>({uid:key,id,gameDate,opponent:{id:opponentId},gameResult:'W'});
+  const index={athlete:{id:'123',fullName:'Fixture Fighter'},events:[a,b,a,future,wrong,bad,'other-league',null],
+    eventsMap:{[a]:entry(a,'100','2020-01-02T02:00:00Z'),[b]:entry(b,'101','2020-01-03T22:00:00Z'),
+      [future]:entry(future,'102','2020-01-05T00:00:00Z'),[wrong]:entry(wrong,'103','2020-01-04T22:00:00Z','999'),
+      [bad]:entry(bad,'999','2020-01-01T00:00:00Z')}};
+  const bout=(id:string,date:string,win:boolean)=>({id,date,competitors:[
+    {id:'123',athlete:{fullName:'Fixture Fighter'},winner:win},
+    {id:'456',athlete:{fullName:'Fixture Opponent'},winner:!win}],
+    status:{type:{state:'post',completed:true}}});
+  const mock=t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL)=>{
+    const url=new URL(String(input));
+    if(url.hostname==='site.web.api.espn.com'){
+      assert.equal(url.pathname,'/apis/common/v3/sports/mma/ufc/athletes/123');return Response.json(index);
+    }
+    assert.equal(url.hostname,'site.api.espn.com');
+    switch(url.searchParams.get('dates')){
+      case '20200101':return Response.json({events:[{id:'100',competitions:[bout('11','2020-01-02T02:30:00Z',false)]}]});
+      case '20200103':return Response.json({events:[{id:'101',competitions:[bout('12','2020-01-03T23:00:00Z',true),bout('99','2020-01-03T23:30:00Z',true)]}]});
+      case '20200104':return Response.json({events:[{id:'103',competitions:[bout('14','2020-01-04T23:00:00Z',true)]}]});
+      default:throw Error('Unexpected date '+url.searchParams.get('dates'));
+    }
+  });
+  const args={league:'ufc',athleteId:'123',cutoff:'20200105'};
+  const result=await readEspn('get_ufc_fighter_history',args,fetch);
+  assert.equal(result.ok,true);if(!result.ok)throw Error('Automatic history failed');
+  const data=result.value.data as any;
+  assert.equal(data.historyMode,'automatic');
+  assert.deepEqual(data.discovery.selectedDates,['20200104','20200103','20200101']);
+  assert.equal(data.discovery.malformedRows,2);
+  assert.equal(data.discovery.unsupportedRows,1);
+  assert.equal(data.discovery.excludedRows,1);
+  assert.deepEqual(data.discovery.unverifiedCandidates,[{cardId:'103',boutId:'14',day:'20200104'}]);
+  assert.deepEqual(data.recent5.bouts.map((x:any)=>x.boutId),['12','11']);
+  assert.equal(data.recent5.wins,1);assert.equal(data.recent5.losses,1);
+  const listing=(await (await mcpRequest('tools/list')).json() as any).result.tools;
+  assert.ok(!listing.find((x:any)=>x.name==='get_ufc_fighter_history').inputSchema.required.includes('dates'));
+  const rpc=(await (await mcpRequest('tools/call',{name:'get_ufc_fighter_history',arguments:args})).json() as any).result;
+  assert.equal(rpc.isError,false);
+  assert.deepEqual(JSON.parse(rpc.content[0].text).data.recent5,data.recent5);
+  assert.equal(mock.mock.callCount(),8);
+});
+
+test('UFC automatic history fails closed on invalid index or total upstream error and keeps manual mode',async()=>{
+  const {readEspn}=await import('../../sports-mcp-core/espn-service.ts');
+  const args={league:'ufc',athleteId:'123',cutoff:'20200105'};
+  for(const body of [{athlete:{id:'999',fullName:'Other'},events:[],eventsMap:{}},
+    {athlete:{id:'123',fullName:'Fixture'},events:['invalid'],eventsMap:{}},
+    {athlete:{id:'123',fullName:'Fixture'},events:[],eventsMap:[]}]){
+    let calls=0;
+    const result=await readEspn('get_ufc_fighter_history',args,async()=>{calls++;return Response.json(body);});
+    assert.equal(result.ok,false);assert.equal(calls,1);
+  }
+  const denied=await readEspn('get_ufc_fighter_history',args,async()=>new Response('Forbidden',{status:403}));
+  assert.equal(denied.ok,false);if(!denied.ok)assert.match(denied.value.error,/403/);
+  const manual=await readEspn('get_ufc_fighter_history',{...args,dates:['20200101']},async input=>{
+    assert.equal(new URL(String(input)).hostname,'site.api.espn.com');return Response.json({events:[]});
+  });
+  assert.equal(manual.ok,true);
+});
+
+test('UFC automatic history caps scoreboard probes at ten distinct dates and exposes partial errors',async()=>{
+  const {readEspn}=await import('../../sports-mcp-core/espn-service.ts');
+  const entries=Array.from({length:12},(_,i)=>{
+    const card=String(100+i),bout=String(200+i),uid='s:3301~l:3321~e:'+card+'~c:'+bout;
+    return [uid,{id:card,uid,gameDate:'2020-01-'+String(i+1).padStart(2,'0')+'T22:00:00Z',opponent:{id:'456'}}] as const;
+  });
+  let calls=0;
+  const result=await readEspn('get_ufc_fighter_history',{league:'ufc',athleteId:'123',cutoff:'20200201'},async input=>{
+    const url=new URL(String(input));calls++;
+    if(url.hostname==='site.web.api.espn.com')return Response.json({athlete:{id:'123',fullName:'Fixture'},events:entries.map(x=>x[0]),eventsMap:Object.fromEntries(entries)});
+    if(url.searchParams.get('dates')==='20200112')return new Response('Forbidden',{status:403});
+    return Response.json({events:[]});
+  });
+  assert.equal(result.ok,true);if(!result.ok)throw Error('Partial result expected');
+  const data=result.value.data as any;
+  assert.equal(calls,11);assert.equal(data.discovery.eligibleDates,12);assert.equal(data.discovery.selectedDates.length,10);
+  assert.equal(data.sources.filter((x:any)=>x.status==='error').length,1);
+  assert.equal(data.discovery.unverifiedCandidates.length,10);
+  assert.equal(data.matchedCompletedBouts,0);
+});
