@@ -291,3 +291,56 @@ test('private provider RPC allows stale status but rejects stale analytics',asyn
  assert.equal(xg.isError,true);assert.equal(JSON.parse(xg.content[0].text).stale,true);
  assert.equal(JSON.parse(await callInternalTool(bucket,'not_a_tool',{})).isError,true);
 });
+
+test('manual refresh refuses active cron and cooldown, then publishes exactly four provider datasets',async()=>{
+ const {refreshExisting}=await import('../moneypuck-harvester/seed.ts');
+ const {verifySnapshot}=await import('./verify-snapshot.ts');
+ const {bucket,data}=memoryBucket();
+ await harvest(bucket,fixtureFetch([]),now,'offline-import');
+ data.set(attemptKey,JSON.stringify({attemptedAt:now.toISOString()}));
+ const before=data.get(manifestKey),calls:string[]=[];
+ const eligible=new Date(+now+24*3600000);
+ await assert.rejects(refreshExisting(bucket,async()=>{throw Error('cron active');},fixtureFetch(calls),eligible),/cron active/);
+ await assert.rejects(refreshExisting(bucket,async()=>{},fixtureFetch(calls),new Date(+now+3600000)),/cooldown active/);
+ assert.equal(calls.length,0);assert.equal(data.get(manifestKey),before);
+ const result=await refreshExisting(bucket,async()=>{},fixtureFetch(calls),eligible);
+ assert.equal(result.status,'refreshed');assert.equal(result.manifest.origin,undefined);
+ assert.equal(calls.length,4);assert.notEqual(data.get(manifestKey),before);
+ assert.equal((await verifySnapshot(bucket,+eligible)).toolsChecked.length,10);
+ await assert.rejects(refreshExisting(bucket,async()=>{},fixtureFetch(calls),eligible),/cooldown active/);
+ assert.equal(calls.length,4);
+});
+test('manual refresh retains last good snapshot on failed provider response and records attempt',async()=>{
+ const {refreshExisting}=await import('../moneypuck-harvester/seed.ts');
+ const {bucket,data}=memoryBucket();
+ await harvest(bucket,fixtureFetch([]),now,'offline-import');
+ const before=data.get(manifestKey),eligible=new Date(+now+24*3600000);
+ const calls:string[]=[];
+ await assert.rejects(refreshExisting(bucket,async()=>{},async input=>{
+  if(String(input).endsWith('lines.csv'))return new Response('unavailable',{status:503});
+  return fixtureFetch(calls)(input);
+ },eligible),/503/);
+ assert.equal(data.get(manifestKey),before);
+ assert.equal(JSON.parse(data.get(attemptKey)!).attemptedAt,eligible.toISOString());
+ await assert.rejects(refreshExisting(bucket,async()=>{},fixtureFetch(calls),eligible),/cooldown active/);
+ assert.equal(calls.length,3);
+});
+test('manual refresh preflight accepts only a verified empty deployed cron inventory',async()=>{
+ const {cloudflareSeedAdapter}=await import('../moneypuck-harvester/seed.ts');
+ for(const [response,expected] of [
+  [()=>Response.json({success:true,result:[]}),null],
+  [()=>Response.json({success:true,result:{schedules:[]}}),null],
+  [()=>Response.json({success:true,result:{schedules:[{cron:'0 12 * * *'}]}}),/Pause all/],
+  [()=>Response.json({success:true,result:[],result_info:{cursor:'next'}}),/incomplete/],
+  [()=>Response.json({success:false,result:[]}),/incomplete/],
+  [()=>Response.json({success:true,result:{}}),/incomplete/],
+  [()=>new Response('denied',{status:403}),/403/]
+ ] as const){
+  const {assertCronPaused}=cloudflareSeedAdapter('a'.repeat(32),'test-token',async(input,init)=>{
+   assert.ok(String(input).endsWith('/workers/scripts/moneypuck-harvester/schedules'));
+   assert.equal(init?.method,undefined);
+   return response();
+  });
+  if(expected)await assert.rejects(assertCronPaused(),expected);else await assertCronPaused();
+ }
+});
