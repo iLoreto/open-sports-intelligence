@@ -52,7 +52,7 @@ test('missing token challenges; invalid owner, issuer, audience, expiry, inactiv
 });
 test('read/write scopes and tool discovery',async()=>{
  const f=fixture({claims:{scope:'devops:read'}});const r=await rpc('tools/list',{},f);
- assert.equal(r.json.result.tools.length,8);assert.equal(r.json.result.tools.find(t=>t.name==='delete_branch').annotations.destructiveHint,true);
+ assert.equal(r.json.result.tools.length,10);assert.equal(r.json.result.tools.find(t=>t.name==='delete_branch').annotations.destructiveHint,true);
  assert.equal((await call('delete_branch',deletion,f,enabled)).status,403);
  assert.equal(f.calls.filter(x=>x.url.includes('api.github.com')).length,0);
  const init=await rpc('initialize',{protocolVersion:'2025-11-25'});assert.equal(init.json.result.protocolVersion,'2025-11-25');
@@ -118,4 +118,111 @@ test('private repository without license is explicit and duplicates or uncertain
  for(const options of [{creationStatus:422},{creationStatus:503},{creationMismatch:true}]){
   const bad=fixture(options);assert.equal((await call('create_repository',creation,bad,createEnabled)).json.result.isError,true);assert.equal(posts(bad).length,1);
  }
+});
+
+
+const cfEnv={...env,CF_DIAGNOSTICS_ACCESS:'enabled',CLOUDFLARE_ACCOUNT_ID:'a'.repeat(32),CLOUDFLARE_API_TOKEN:'fixture-cf-token'};
+const cfVersion='b41efdbc-0000-4000-8000-000000000001';
+const cfOlder='f4e4a3eb-0000-4000-8000-000000000001';
+const cfId='11111111-2222-4333-8444-555555555555';
+const cfBody={success:true,result:{deployments:[{
+ id:cfId,created_on:'2026-12-12T20:44:00Z',versions:[{version_id:cfVersion,percentage:80},{version_id:cfOlder,percentage:20}],
+ author_email:'private@example.test',annotations:{'workers/message':'Merge pull request #189 commit '+head+' fixture-cf-token'},
+ bindings:[{name:'SECRET',text:'fixture-cf-token'}]
+}]},result_info:{total_count:3}};
+function cfFixture({claims={},body=cfBody,http=200,mainUnavailable=false,healthStatus=200,mcpStatus=401,resourceMatches=true}={}){
+ const calls=[];
+ const fetcher=async(url,init={})=>{
+  const u=new URL(url);
+  const auth=new Headers(init.headers).get('Authorization');
+  calls.push({url:String(url),method:init.method??'GET',auth,redirect:init.redirect,body:init.body});
+  if(u.hostname==='identity.example.test')return reply({...token,scope:'devops:read',...claims});
+  if(u.hostname==='api.cloudflare.com'){
+   if(http===302)return new Response(null,{status:302,headers:{Location:'https://evil.example.test/collect'}});
+   return reply(body,http);
+  }
+  if(u.hostname==='api.github.com')return mainUnavailable?reply({},503):reply({name:'main',commit:{sha:head}});
+  if(u.hostname==='open-sports-intelligence.iloreto97.workers.dev'){
+   if(u.pathname==='/api/health')return reply({status:'ok',hidden:'fixture-cf-token'},healthStatus);
+   if(u.pathname==='/.well-known/oauth-protected-resource/mcp')return reply({resource:resourceMatches?u.origin+'/mcp':'https://wrong.example.test'});
+   if(u.pathname==='/mcp')return new Response(JSON.stringify({error:'Authentication required',hidden:'fixture-cf-token'}),{status:mcpStatus,headers:{'Content-Type':'application/json','WWW-Authenticate':'Bearer resource_metadata="https://example.test"'}});
+  }
+  throw Error('Unexpected upstream');
+ };
+ return {calls,fetcher};
+}
+test('Cloudflare deployment diagnostics is owner-only read access with fixed endpoint and projected metadata',async()=>{
+ const f=cfFixture();
+ const list=await rpc('tools/list',{},f,cfEnv);
+ for(const name of ['get_cf_deployments','probe_radar_runtime']){
+  const t=list.json.result.tools.find(t=>t.name===name);
+  assert.equal(t.annotations.readOnlyHint,true);assert.equal(t.annotations.destructiveHint,false);
+  assert.deepEqual(t._meta.securitySchemes,[{type:'oauth2',scopes:['devops:read']}]);
+  assert.deepEqual(t.inputSchema.properties,{});
+ }
+ const r=await call('get_cf_deployments',{},f,cfEnv);
+ assert.equal(r.json.result.isError,false);
+ assert.equal(r.value.activeDeployment.deploymentId,cfId);
+ assert.deepEqual(r.value.activeDeployment.versions,[{versionId:cfVersion,trafficPercent:80},{versionId:cfOlder,trafficPercent:20}]);
+ assert.equal(r.value.activeDeployment.mergePrHint,189);
+ assert.equal(r.value.commitComparison,'annotation_matches_main');assert.equal(r.value.moreDeployments,true);
+ const cf=f.calls.filter(c=>c.url.includes('api.cloudflare.com'));
+ assert.deepEqual(cf,[{url:'https://api.cloudflare.com/client/v4/accounts/'+'a'.repeat(32)+'/workers/scripts/open-sports-intelligence/deployments',method:'GET',auth:'Bearer fixture-cf-token',redirect:'manual',body:undefined}]);
+ assert.ok(!f.calls.some(c=>!c.url.includes('api.cloudflare.com')&&c.auth==='Bearer fixture-cf-token'));
+ assert.doesNotMatch(JSON.stringify(r.json),/fixture-cf-token|private@example.test|bindings/);
+ const unauthorized=cfFixture({claims:{sub:'different-owner'}});
+ assert.equal((await call('get_cf_deployments',{},unauthorized,cfEnv)).status,401);
+ assert.equal(unauthorized.calls.length,1);
+ const badScope=cfFixture({claims:{scope:'devops:write'}});
+ assert.equal((await call('get_cf_deployments',{},badScope,cfEnv)).status,403);
+ assert.equal(badScope.calls.length,1);
+ const bad=cfFixture();
+ assert.equal((await call('get_cf_deployments',{worker:'other'},bad,cfEnv)).json.error.code,-32602);
+ assert.equal(bad.calls.length,1);
+});
+test('Cloudflare diagnostics fails closed without opt-in, credential or valid account',async()=>{
+ for(const [e,msg] of [[env,'Cloudflare diagnostics disabled'],
+  [{...cfEnv,CLOUDFLARE_API_TOKEN:undefined},'Cloudflare diagnostics credential not configured'],
+  [{...cfEnv,CLOUDFLARE_ACCOUNT_ID:'../other'},'Cloudflare diagnostics credential not configured']]){
+  const f=cfFixture(),r=await call('get_cf_deployments',{},f,e);
+  assert.equal(r.value.error,msg);assert.equal(f.calls.length,1);
+ }
+});
+test('Cloudflare errors, redirects, malformed traffic and envelope failures are explicit and sanitized',async()=>{
+ for(const http of [302,401,403,429,503]){
+  const f=cfFixture({http}),r=await call('get_cf_deployments',{},f,cfEnv);
+  assert.equal(r.value.error,'Cloudflare HTTP '+http);
+  assert.equal(f.calls.length,2);
+  assert.doesNotMatch(JSON.stringify(r.json),/fixture-cf-token/);
+ }
+ for(const body of [{success:false,errors:[{message:'fixture-cf-token'}]}, {success:true,result:{deployments:[{...cfBody.result.deployments[0],versions:[{version_id:cfVersion,percentage:50}]}]}}]){
+  const f=cfFixture({body}),r=await call('get_cf_deployments',{},f,cfEnv);
+  assert.equal(r.json.result.isError,true);assert.match(r.value.error,/Unexpected Cloudflare deployment/);
+  assert.doesNotMatch(JSON.stringify(r.json),/fixture-cf-token/);
+ }
+ const oversized=cfFixture({body:{success:true,result:{deployments:[]},padding:'x'.repeat(256*1024)}});
+ assert.equal((await call('get_cf_deployments',{},oversized,cfEnv)).value.error,'Payload too large');
+});
+test('Cloudflare empty deployment list and GitHub outage are not fabricated release proof',async()=>{
+ const f=cfFixture({body:{success:true,result:{deployments:[]}}});
+ const r=await call('get_cf_deployments',{},f,cfEnv);
+ assert.equal(r.value.activeDeployment,null);assert.equal(r.value.commitComparison,'unverified');
+ const partial=cfFixture({mainUnavailable:true});
+ const x=await call('get_cf_deployments',{},partial,cfEnv);
+ assert.equal(x.value.activeDeployment.deploymentId,cfId);assert.equal(x.value.github.status,'unavailable');
+ assert.equal(x.value.commitComparison,'unverified');
+});
+test('fixed runtime probes require owner read scope and forward no credentials; 401 is expected denial',async()=>{
+ const f=cfFixture(),r=await call('probe_radar_runtime',{},f,env);
+ assert.equal(r.json.result.isError,false);
+ assert.deepEqual(r.value.health,{http:200,jsonObject:true});
+ assert.deepEqual(r.value.oauthDiscovery,{http:200,resourceMatches:true});
+ assert.deepEqual(r.value.anonymousMcp,{http:401,bearerChallenge:true,denied:true});
+ assert.equal(f.calls.length,4);
+ assert.ok(f.calls.slice(1).every(x=>x.auth===null&&x.redirect==='manual'));
+ assert.doesNotMatch(JSON.stringify(r.json),/fixture-cf-token/);
+ const failed=cfFixture({healthStatus:503,mcpStatus:200,resourceMatches:false});
+ const x=await call('probe_radar_runtime',{},failed,env);
+ assert.equal(x.value.health.http,503);assert.equal(x.value.oauthDiscovery.resourceMatches,false);
+ assert.equal(x.value.anonymousMcp.denied,false);
 });
