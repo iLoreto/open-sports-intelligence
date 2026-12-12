@@ -124,7 +124,7 @@ def extract(raw, source_url, captured_at):
     if captured > datetime.now(timezone.utc):
         raise ValueError("Capture timestamp cannot be future")
     source = detail_link(source_url)
-    if not source or source["type"] not in ("fighter", "fight"):
+    if not urlparse(source_url).netloc or not source or source["type"] not in ("fighter", "fight"):
         raise ValueError("Expected a UFCStats fighter or fight detail URL")
     p = Tree()
     p.feed(raw.decode("utf-8-sig"))
@@ -133,7 +133,7 @@ def extract(raw, source_url, captured_at):
     if re.search(r"checking your browser|this site requires javascript|verify you are human",
                  root.text(), re.I):
         raise ValueError("Browser verification page; no statistics imported")
-    tables = [table_rows(t) for t in root.walk("table")]
+    tables = [table_rows(t) for t in root.walk("table", "b-fight-details__table" if source["type"] == "fight" else None)]
     labels = {}
     for item in root.walk("li", "b-list__box-list-item"):
         title = next(item.walk(cls="b-list__box-item-title"), None)
@@ -172,7 +172,7 @@ def extract(raw, source_url, captured_at):
         result_fields += [n.text() for n in root.walk(cls="b-fight-details__text-item_first")]
         data.update(fighters=fighters, resultFields=list(dict.fromkeys(result_fields)),
                     statisticalTables=tables,
-                    statisticsAvailable=any(any(not c["header"] for c in row["cells"])
+                    statisticsAvailable=any(any(not c["header"] and len(c["values"]) == 2 for c in row["cells"][1:])
                                             for table in tables for row in table))
     return data
 
