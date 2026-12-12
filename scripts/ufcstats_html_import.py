@@ -304,17 +304,50 @@ def extract(raw, source_url, captured_at):
     return data
 
 
+def d1_snapshot_sql(data):
+    """Generate one immutable INSERT for the operator; never connect to D1."""
+    kind, provider_id = data["type"], data["id"]
+    if kind not in ("fighter", "fight") or not re.fullmatch(r"[0-9a-f]{16}", provider_id):
+        raise ValueError("Invalid snapshot identity")
+    source = f"https://ufcstats.com/{kind}-details/{provider_id}"
+    if data["source"] not in (source, source + "/", source.replace("://", "://www."), source.replace("://", "://www.") + "/"):
+        raise ValueError("D1 snapshots require canonical HTTPS source")
+    captured = datetime.fromisoformat(data["capturedAt"].replace("Z", "+00:00"))
+    if captured.microsecond % 1000:
+        raise ValueError("Capture timestamp precision must be milliseconds or less")
+    captured_at = captured.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    fields = ("fullName", "recordDisplay", "profileFields", "normalizedMetrics") if kind == "fighter" else (
+        "fighters", "resultFields", "normalizedStatistics", "statisticsAvailable")
+    # Never store raw HTML, history tables or links. Retain normalized fields only.
+    payload = {k: data[k] for k in fields}
+    payload.update(type=kind, id=provider_id, source=source, capturedAt=captured_at,
+                   importedAt=data["importedAt"], sha256=data["sha256"],
+                   normalizationVersion=data["normalizationVersion"])
+    encoded = json.dumps(payload, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+    if len(encoded.encode("utf-8")) > 61440:
+        raise ValueError("Normalized snapshot exceeds 60 KiB")
+    def quote(s):
+        return "'" + s.replace("'", "''") + "'"
+    values = ", ".join(quote(s) for s in (kind, provider_id, captured_at, data["sha256"], encoded))
+    sql = ("INSERT INTO ufcstats_snapshots "
+           "(kind, provider_id, captured_at, snapshot_sha256, payload) VALUES (" + values + ");")
+    if len(sql.encode("utf-8")) > 95000:
+        raise ValueError("Snapshot SQL exceeds safe statement limit")
+    return sql
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("html", type=Path)
     p.add_argument("--source", required=True)
     p.add_argument("--captured-at", required=True)
+    p.add_argument("--d1-sql", action="store_true", help="Emit one operator-reviewed snapshot INSERT instead of JSON")
     args = p.parse_args()
     if args.html.stat().st_size > MAX_BYTES:
         p.error("HTML exceeds 2 MiB")
     try:
-        print(json.dumps(extract(args.html.read_bytes(), args.source, args.captured_at),
-                         ensure_ascii=False, indent=2))
+        data = extract(args.html.read_bytes(), args.source, args.captured_at)
+        print(d1_snapshot_sql(data) if args.d1_sql else json.dumps(data, ensure_ascii=False, indent=2))
     except (ValueError, UnicodeError) as exc:
         p.error(str(exc))
 
