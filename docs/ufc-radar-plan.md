@@ -1,6 +1,6 @@
 # UFC Radar future update
 
-This PR is a planning-only change, not a live UFC integration.
+Original planning scope below; implementation status is tracked in #139 and the dated acceptance notes.
 
 ## Modules
 - Read-only UFC event/fighter/fight API with stable identifiers, verified sources, timestamps, cancellation status and tests.
@@ -12,3 +12,19 @@ This PR is a planning-only change, not a live UFC integration.
 
 ## Acceptance
 No fabricated prices, no silent substitution of providers, no secret credentials in the browser, and no overwriting community research notes.
+
+
+## Phase 1 — production acceptance (2026-12-12)
+PR #183 merged and the refreshed ChatGPT schema was exercised at 19:13 UTC: UFC 335 card 600061401 and all 13 individual bouts passed; historical 600062700 and bout 401938020 passed; an unknown ID returned the expected explicit error. Live round statistics were not validated. All five PR CI workflows passed.
+
+## Phase 2a — candidate bounded fighter history
+New owner-authenticated read-only general MCP tool get_ufc_fighter_history:
+```json
+{"league":"ufc","athleteId":"2504169","dates":["20260307","20261205","20261212"],"cutoff":"20261212"}
+```
+Use athlete IDs from scoreboard competitors, not bout IDs. Select up to ten distinct league-local scoreboard dates, including only dates at or before the UTC-exclusive cutoff date (midnight UTC). The cutoff must not be future. The sample excludes non-completed bouts and bout timestamps at/after cutoff, deduplicates exact bout IDs, excludes conflicting duplicates, reports per-date provenance and failed/empty dates, and returns up to five and ten observed completed bouts, wins/losses/unknown counts and time since latest observed bout. It does not guarantee the actual last five/ten career fights; caller-selected dates can miss events. Unknown outcomes are not inferred draws. Current provider results are not point-in-time archived snapshots. Career records in historical scoreboard responses may be today's records and are deliberately omitted. Scheduled rounds are not finish rounds.
+
+Pre-implementation live evidence from the existing installed MCP: 20260307 returned athlete 2504169 Charles Oliveira vs Max Holloway (bout 401838265), marked final and Oliveira winner; 20261205 returned no Oliveira bout; 20261212 returned scheduled Oliveira vs Diego Lopes (401913649). Historical Oliveira record displayed 37-11-0, the same as the current card, demonstrating why historical records must not be treated as pre-fight features. New tool requires CI, R2, owner approval, deployment and installed schema refresh; test the example after deployment and confirm exactly one observed completed bout. No active portal history endpoint or dedicated UFC connector in this PR.
+
+## Phase 2b — pending source validation
+ESPN athlete detail, stats and gamelog endpoint variants could not be verified directly in the current research runtime; do not enable speculative URLs. Evaluate official UFCStats historical fight/round data and physical profiles, official UFC weigh-ins, and ESPN athlete resources using known IDs and permitted access under #123. Establish approved source contract, stable cross-provider identity mapping, explicit metric definitions and as-of snapshot semantics before enabling ingestion. No automated scraping, new provider, entitlement change, or validated probabilities introduced here.
