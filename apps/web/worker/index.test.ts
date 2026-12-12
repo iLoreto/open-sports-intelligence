@@ -726,3 +726,69 @@ test('shared provider preserves legacy errors and dedicated service disablement'
   assert.equal((await worker.fetch(new Request('https://sport.example/mcp',{method:'POST'}),{})).status,503);
  }
 });
+
+
+// #139: UFC card IDs and bout IDs are nested in the dated ESPN scoreboard.
+test('UFC game stats resolves card and bout IDs through shared dated scoreboard', async t => {
+  const {readEspn}=await import('../../sports-mcp-core/espn-service.ts');
+  const bouts=[
+    {id:'401936140',competitors:[{id:'5310567',athlete:{fullName:'Fixture Fighter A'},records:[{summary:'12-3-0'}]}],status:{type:{state:'pre',completed:false}}},
+    {id:'401938971',competitors:[{id:'3115931',athlete:{fullName:'Fixture Fighter B'}}],status:{type:{state:'post',completed:true}}}
+  ];
+  const card={id:'600061401',name:'Fixture card',competitions:bouts};
+  const upstream=t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL)=>{
+    assert.equal(String(input),'https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard?dates=20261212&limit=100');
+    return Response.json({events:[card,{id:'600061402',competitions:[]}]});
+  });
+  const listing=(await (await mcpRequest('tools/list')).json() as any).result.tools;
+  assert.equal(listing.find((tool:any)=>tool.name==='get_game_stats').inputSchema.properties.date.pattern,'^[0-9]{8}$');
+  for(const [eventId,matchedIdType,competitions] of [[card.id,'card',bouts],[bouts[1].id,'bout',[bouts[1]]]] as const){
+    const args={league:'ufc',eventId,date:'20261212'};
+    const direct=await readEspn('get_game_stats',args,fetch);
+    assert.equal(direct.ok,true);
+    if(!direct.ok)throw Error('Fixture lookup failed');
+    assert.deepEqual(direct.value.data,{matchedIdType,events:[{...card,competitions}]});
+    assert.match(direct.value.coverage,/Not a detailed fight-statistics/);
+    assert.ok(direct.value.fetchedAt);
+    const rpc=(await (await mcpRequest('tools/call',{name:'get_game_stats',arguments:args})).json() as any).result;
+    assert.equal(rpc.isError,false);
+    const value=JSON.parse(rpc.content[0].text);
+    assert.deepEqual(value.data,direct.value.data);
+    assert.equal(value.source,direct.value.source);
+    assert.equal(value.coverage,direct.value.coverage);
+  }
+  assert.equal(upstream.mock.callCount(),4);
+});
+test('UFC lookup rejects missing/invalid dates and IDs before fetching; other leagues retain summary route',async t=>{
+  const {readEspn}=await import('../../sports-mcp-core/espn-service.ts');
+  const upstream=t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL)=>{
+    assert.equal(String(input),'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=123');
+    return Response.json({boxscore:{}});
+  });
+  for(const args of [{league:'ufc',eventId:'123'},{league:'ufc',eventId:'123',date:'20260230'},{league:'ufc',eventId:'abc',date:'20261212'},{league:'nba',eventId:'123',date:'20261212'}]){
+    const direct=await readEspn('get_game_stats',args,fetch);assert.equal(direct.ok,false);
+    const rpc=(await (await mcpRequest('tools/call',{name:'get_game_stats',arguments:args})).json() as any).result;
+    assert.equal(rpc.isError,true);
+  }
+  assert.equal(upstream.mock.callCount(),0);
+  const result=await readEspn('get_game_stats',{league:'nba',eventId:'123'},fetch);
+  assert.equal(result.ok,true);assert.equal(upstream.mock.callCount(),1);
+});
+test('UFC lookup fails explicitly for absent, ambiguous, malformed and failed upstream data',async()=>{
+  const {readEspn}=await import('../../sports-mcp-core/espn-service.ts');
+  const args={league:'ufc',eventId:'123',date:'20261212'};
+  const cases:[()=>Response,RegExp][]=[
+    [()=>Response.json({events:[]}),/not found.*coverage/],
+    [()=>Response.json({events:[{id:'123',competitions:[{id:'123'}]}]}),/Ambiguous/],
+    [()=>Response.json({events:[{id:'123',competitions:[{id:null}]}]}),/bout schema/],
+    [()=>Response.json({events:[{id:'123'}]}),/card schema/],
+    [()=>Response.json({}),/missing events/],
+    [()=>new Response('Not available',{status:404}),/ESPN HTTP 404/]
+  ];
+  for(const [make,expected] of cases){
+    const result=await readEspn('get_game_stats',args,async()=>make());
+    assert.equal(result.ok,false);
+    if(result.ok)throw Error('Unexpected lookup success');
+    assert.match(result.value.error,expected);assert.ok(result.value.source);assert.ok(result.value.fetchedAt);
+  }
+});

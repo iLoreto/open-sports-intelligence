@@ -12,7 +12,7 @@ function tool(name: string, description: string, properties: Record<string, unkn
 const tools = [
   tool('get_scoreboard', 'Fetch ESPN scores and event status for one league/date. ATP/WTA may omit Challenger and ITF events.', { league, date }, ['league', 'date']),
   tool('get_schedule', 'Fetch ESPN fixtures for a specific league/date, including scheduled and completed events.', { league, date }, ['league', 'date']),
-  tool('get_game_stats', 'Fetch ESPN event summary and available statistics. Fields and coverage vary.', { league, eventId: id }, ['league', 'eventId']),
+  tool('get_game_stats', 'Fetch ESPN event summary and available statistics. For UFC, supply the league-local date and card or fight ID from get_scoreboard; returns scoreboard metadata only, not detailed fight statistics.', { league, eventId: id, date: { ...date, description: 'Required for UFC card/fight lookup; omit for other leagues' } }, ['league', 'eventId']),
   tool('get_injuries', 'Fetch available ESPN league injuries; not a guarantee of complete injury coverage.', { league }, ['league']),
   tool('get_standings', 'Fetch available ESPN league standings.', { league }, ['league']),
   tool('get_team_stats', 'Fetch ESPN team detail and available statistics using a numeric team ID.', { league, teamId: id }, ['league', 'teamId']),

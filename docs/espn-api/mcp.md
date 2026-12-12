@@ -9,7 +9,7 @@ This endpoint is intended for server-to-server MCP clients. It uses stateless JS
 ## Tools
 
 - get_scoreboard / get_schedule: league and date (YYYYMMDD)
-- get_game_stats: league and ESPN eventId
+- get_game_stats: league and ESPN eventId; for UFC only, also supply the league-local scoreboard date (YYYYMMDD) and a card ID or nested bout ID from get_scoreboard.
 - get_injuries / get_standings: league
 - get_team_stats: league and ESPN teamId
 - get_health: supported leagues and transport metadata (not a live provider probe)
@@ -53,3 +53,16 @@ All seven ESPN and ten MoneyPuck tool descriptors in the authenticated gateway a
 
 ## Production gateway configuration persistence
 `MONEYPUCK_GATEWAY_ACCESS` is an owner-managed Worker variable, intentionally omitted from tracked `vars`; `keep_vars: true` preserves dashboard-managed variables. Missing, disabled, or incomplete configuration still fails closed. Never replace the owner decision with a tracked enabled default. After an approved rollout, check the active Worker version's flag, OAuth secret presence (names only), OAUTH_KV and MONEYPUCK_MCP bindings, then validate both discovery documents, the unauthenticated 401 challenge, and authenticated health/ESPN/MoneyPuck calls from ChatGPT. A public /health 200 or green CI alone does not establish MCP readiness. If 503 persists, inspect active version configuration and Worker logs before changing authorization. Legacy unauthenticated DevOps smoke may correctly get 401 once configured; do not reopen MCP. Do not rotate credentials, reset KV, or reharvest provider data for this configuration fix.
+
+
+## UFC dated card/fight lookup — #139 (candidate)
+
+The installed ChatGPT connector was tested at approximately 2026-12-12 06:34 UTC (December 11, 10:34 PM Pacific): the UFC scoreboard for 20261212 returned card 600061401, with nested competition IDs (e.g. 401936140), athlete IDs, full names, records and status. The historical summary requests for card 600062700 and bout 401938020 reproduced HTTP 404. The candidate uses the already verified dated scoreboard endpoint rather than guessing at another summary URL or following upstream private references.
+
+Example tool arguments after deployment and tool-schema refresh:
+- Card: `{"league":"ufc","eventId":"600061401","date":"20261212"}`
+- Bout: `{"league":"ufc","eventId":"401936140","date":"20261212"}`
+
+Call get_scoreboard with the event's league-local date first. A card lookup returns its competitions; a bout lookup returns its parent card with only the matching competition. The response retains source and fetchedAt and adds data.matchedIdType (card or bout). Missing, ambiguous or malformed IDs/data produce explicit errors; a missing date now produces actionable guidance rather than a doomed summary request. Non-UFC summary requests keep their existing endpoint; omit date for those leagues. No new auth policy, data provider or payload limit.
+
+This is scoreboard metadata, not verified detailed bout statistics, fighter history, weigh-ins, an independent probability model, a dedicated UFC connector, or active web/API parity. Future, live, historical, empty and error cases require post-deployment validation; historical data and broader feature work remain in #139. Refresh the installed tool schema after approved deployment and retest the historical IDs with date 20261205 and UFC 335 IDs with date 20261212. Never interpret provider-scheduled bout times as guaranteed individual start times.
