@@ -89,3 +89,37 @@ export async function readUfcStatsSnapshot(args: Record<string,unknown>, env: UF
       data:p}};
   } catch {return fail('UFCStats snapshot storage unavailable or invalid response');}
 }
+
+// Fixed, idempotent internal schema initialization; never accepts caller SQL.
+// This must match migration 0003; CI compares the two.
+export const UFCSTATS_SCHEMA_SQL = `CREATE TABLE IF NOT EXISTS ufcstats_snapshots (
+  kind TEXT NOT NULL CHECK (kind IN ('fighter','fight')),
+  provider_id TEXT NOT NULL CHECK (length(provider_id)=16 AND provider_id NOT GLOB '*[^0-9a-f]*'),
+  captured_at TEXT NOT NULL CHECK (length(captured_at)=24),
+  snapshot_sha256 TEXT NOT NULL CHECK (length(snapshot_sha256)=64 AND snapshot_sha256 NOT GLOB '*[^0-9a-f]*'),
+  payload TEXT NOT NULL CHECK (length(CAST(payload AS BLOB)) <= 61440),
+  PRIMARY KEY (kind, provider_id, captured_at)
+) WITHOUT ROWID;`;
+
+const schemaQuery = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ufcstats_snapshots'";
+const canonicalSchema = (s:string) => s.trim().replace(/\s+/g,' ').replace(/^CREATE TABLE IF NOT EXISTS /i,'CREATE TABLE ').replace(/;$/,'');
+export type UFCStatsSchemaStatus = 'ready'|'missing'|'mismatch'|'unavailable';
+export async function ufcStatsSchemaStatus(env:UFCStatsStorage):Promise<UFCStatsSchemaStatus> {
+  if (!env.DB) return 'unavailable';
+  try {
+    const row = await env.DB.prepare(schemaQuery).first<{sql:string}>();
+    if (!row) return 'missing';
+    return typeof row.sql==='string' && canonicalSchema(row.sql)===canonicalSchema(UFCSTATS_SCHEMA_SQL) ? 'ready' : 'mismatch';
+  } catch { return 'unavailable'; }
+}
+// Called solely during the already owner-authenticated MCP initialize handshake,
+// after approval/deployment of this fixed migration. No tool or public endpoint
+// accepts SQL or performs a write. Existing tables are never altered/replaced.
+export async function initializeUfcStatsSchema(env:UFCStatsStorage):Promise<UFCStatsSchemaStatus> {
+  const before = await ufcStatsSchemaStatus(env);
+  if (before !== 'missing' || !env.DB) return before;
+  try {
+    await env.DB.prepare(UFCSTATS_SCHEMA_SQL).run();
+    return await ufcStatsSchemaStatus(env);
+  } catch { return 'unavailable'; }
+}
