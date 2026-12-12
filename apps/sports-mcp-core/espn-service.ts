@@ -91,6 +91,11 @@ export async function readEspn(name: string, args: Record<string, unknown>, fetc
         url = base + '/summary?event=' + args.eventId;
       }
       break;
+    case 'get_ufc_fighter_profile':
+      if (args.league !== 'ufc') return fail('UFC league required');
+      if (!numericId(args.athleteId)) return fail('Invalid UFC athlete ID');
+      url = 'https://sports.core.api.espn.com/v2/sports/mma/leagues/ufc/athletes/' + args.athleteId;
+      break;
     case 'get_team_stats':
       if (!numericId(args.teamId)) return fail('Invalid team ID');
       url = base + '/teams/' + args.teamId; break;
@@ -105,6 +110,32 @@ export async function readEspn(name: string, args: Record<string, unknown>, fetc
     const data = await fetchEspnJson(url, fetcher, 'gateway');
     if ((name === 'get_scoreboard' || name === 'get_schedule') && !Array.isArray(data.events))
       return providerFail('ESPN scoreboard schema missing events');
+    if (name === 'get_ufc_fighter_profile') {
+      // Keep provider display units; numeric height/weight/reach semantics
+      // and linked resources are not part of this profile contract.
+      const label = (v: unknown): string | null =>
+        typeof v === 'string' && v.trim().length > 0 && v.length <= 160 ? v.trim() : null;
+      const category = (v: unknown): string | null =>
+        label(v) ?? (isObject(v) ? label(v.text) ?? label(v.displayName) ?? label(v.name) : null);
+      const fullName = label(data.fullName);
+      if (data.id !== args.athleteId || !fullName)
+        return providerFail('ESPN UFC athlete identity mismatch or missing full name');
+      const dob = label(data.dateOfBirth);
+      const dobDate = dob?.slice(0,10) ?? '';
+      const dateOfBirth = /^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(dob ?? '') &&
+        validDate(dobDate.replaceAll('-','')) && Date.parse(dobDate) <= Date.now() ? dobDate : null;
+      const profile = {
+        athleteId: args.athleteId, fullName,
+        age: typeof data.age === 'number' && Number.isInteger(data.age) && data.age > 0 && data.age < 120 ? data.age : null,
+        dateOfBirth, heightDisplay: label(data.displayHeight), weightDisplay: label(data.displayWeight),
+        reachDisplay: label(data.displayReach), stance: category(data.stance),
+        weightClass: category(data.weightClass), association: category(data.association)
+      };
+      return { ok: true, value: { source: url, fetchedAt,
+        coverage: 'Current ESPN athlete profile; provider display units preserved, nullable fields not verified when absent. Profile weight is not an official weigh-in. Not a historical snapshot, career log or statistics feed.',
+        data: { ...profile, missingFields: Object.entries(profile).filter(([,v])=>v===null).map(([k])=>k) }
+      } };
+    }
     if (name === 'get_game_stats' && args.league === 'ufc') {
       // ESPN MMA scoreboards nest bouts in card.competitions. Card IDs and
       // competition IDs are different; do not call the team-sport summary
