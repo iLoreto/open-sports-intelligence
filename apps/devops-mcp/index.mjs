@@ -23,6 +23,8 @@ const schemas = [
  ['update_repository_description','Update repository About description after explicit owner authorization for the exact old and new text.',{expected_description:str,description:str,confirmation:str},true],
  ['create_repository','Create one new repository under iLoreto only. Require explicit owner approval for the exact name, visibility, license and description. No updates to existing repositories. Do not retry an uncertain result.',{name:str,description:str,visibility:{type:'string',enum:['public','private']},license:{type:'string',enum:['mit','none']},confirmation:str},true],
  ['get_deployment_status','Return GitHub deployment records and status; not proof of live Cloudflare health.',{},false],
+ ['get_cf_deployments','Read active Cloudflare deployment, traffic split and recent deployment IDs for the fixed Sports Radar Worker; compare independent GitHub main SHA. Requires configured read-only Cloudflare token. Does not modify or deploy.',{},false],
+ ['probe_radar_runtime','Probe fixed production health, OAuth resource discovery and unauthenticated MCP challenge; never forward credentials or claim authenticated tool acceptance.',{},false],
  ['run_smoke_tests','Probe the fixed Sports Radar production health and scoreboard MCP using the selected league/date.',{league:{type:'string',enum:['nba','nhl','champions']},date:str},false]
 ];
 const tools = schemas.map(([name,description,properties,write])=>({name,description,inputSchema:{type:'object',properties,required:Object.keys(properties),additionalProperties:false},annotations:{readOnlyHint:!write,destructiveHint:write,idempotentHint:!write,openWorldHint:true},_meta:{securitySchemes:[{type:'oauth2',scopes:write?[READ,WRITE]:[READ]}]}}));
@@ -73,6 +75,78 @@ async function plan(b,read){
  return {...c,open_pr:prs.length>0,eligible,confirmation:eligible?'DELETE '+b+' AT '+c.head_sha:null,reason:eligible?'Merged branch; owner confirmation and workflow lease required':'Protected, divergent or open PR; review manually'};
 }
 const audit=(action,outcome,details={})=>console.log(JSON.stringify({service:'iloreto-devops',action,outcome,repository:REPO,at:new Date().toISOString(),...details}));
+// Only a server-configured account and fixed Worker are reachable. The API
+// token never leaves this origin; responses are projected, not forwarded raw.
+const CF_WORKER='open-sports-intelligence';
+const CF_API='https://api.cloudflare.com/client/v4';
+const uuid=s=>typeof s==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(s);
+const timestamp=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(s)&&Number.isFinite(Date.parse(s));
+async function cfDeployments(e,fetcher,read){
+ if(e.CF_DIAGNOSTICS_ACCESS!=='enabled')fail('Cloudflare diagnostics disabled');
+ if(typeof e.CLOUDFLARE_ACCOUNT_ID!=='string'||!/^[a-f0-9]{32}$/i.test(e.CLOUDFLARE_ACCOUNT_ID)||
+    typeof e.CLOUDFLARE_API_TOKEN!=='string'||!/^[A-Za-z0-9._-]{1,512}$/.test(e.CLOUDFLARE_API_TOKEN))
+  fail('Cloudflare diagnostics credential not configured');
+ const url=CF_API+'/accounts/'+e.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/'+CF_WORKER+'/deployments';
+ const fetchedAt=new Date().toISOString();
+ const r=await fetcher(url,{method:'GET',headers:{Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN,Accept:'application/json'},
+   redirect:'manual',signal:AbortSignal.timeout(12000)});
+ if(!r.ok)fail('Cloudflare HTTP '+r.status);
+ const p=await bounded(r,256*1024);
+ if(!object(p)||p.success!==true||!object(p.result)||!Array.isArray(p.result.deployments))
+  fail('Unexpected Cloudflare deployment response');
+ const normalize=d=>{
+  if(!object(d)||!uuid(d.id)||!timestamp(d.created_on)||!Array.isArray(d.versions)||
+     !d.versions.length||d.versions.length>20)fail('Unexpected Cloudflare deployment record');
+  const versions=d.versions.map(v=>{
+   if(!object(v)||!uuid(v.version_id)||typeof v.percentage!=='number'||!Number.isFinite(v.percentage)||v.percentage<0||v.percentage>100)
+    fail('Unexpected Cloudflare deployment record');
+   return {versionId:v.version_id,trafficPercent:v.percentage};
+  });
+  if(new Set(versions.map(v=>v.versionId)).size!==versions.length||Math.abs(versions.reduce((n,v)=>n+v.trafficPercent,0)-100)>0.001)
+   fail('Unexpected Cloudflare deployment record');
+  // Never emit raw annotations, author email, account ID or untrusted text.
+  // Extract limited structured hints only, not proof of the deployed commit.
+  const message=typeof d.annotations?.['workers/message']==='string'?d.annotations['workers/message'].slice(0,1000):'';
+  const pr=message.match(/\bMerge pull request #(\d{1,9})\b/i);
+  const commit=message.match(/\bcommit(?:\s+sha)?[\s:=]+([a-f0-9]{40})\b/i);
+  return {deploymentId:d.id,createdOn:d.created_on,versions,
+   mergePrHint:pr?Number(pr[1]):null,commitShaHint:commit?commit[1].toLowerCase():null};
+ };
+ // The API documents first entry as the deployment actively serving traffic.
+ const rows=p.result.deployments.slice(0,5).map(normalize);
+ const active=rows[0]??null;
+ let mainSha=null,githubStatus='unavailable';
+ try{
+  const b=await read('/branches/main');
+  if(b?.name==='main'&&sha(b.commit?.sha)){mainSha=b.commit.sha;githubStatus='retrieved';}
+ }catch{/* Cloudflare evidence remains useful if GitHub is unavailable. */}
+ return {worker:CF_WORKER,fetchedAt,source:'Cloudflare Workers Deployments API',
+  activeDeployment:active,recentDeployments:rows,returnedDeployments:rows.length,
+  moreDeployments:p.result.deployments.length>rows.length||(Number.isInteger(p.result_info?.total_count)&&p.result_info.total_count>rows.length),
+  github:{repository:REPO,mainSha,status:githubStatus},
+  commitComparison:active?.commitShaHint&&mainSha?(active.commitShaHint===mainSha?'annotation_matches_main':'annotation_differs_from_main'):'unverified',
+  coverage:'Direct Cloudflare deployment metadata; first entry is active. Version IDs are not Git SHAs. Annotation hints are not verified build provenance. Runtime health, metrics, logs and authenticated MCP tools are not checked.'};
+}
+async function probeRadar(fetcher){
+ const at=new Date().toISOString();
+ const request=async(path,init={})=>{
+  try{return await fetcher(RADAR+path,{...init,redirect:'manual',signal:AbortSignal.timeout(12000)});}
+  catch{return null;}
+ };
+ const health=await request('/api/health');
+ let healthJson=false;
+ if(health?.ok){try{healthJson=object(await bounded(health,65536));}catch{}}
+ const metadata=await request('/.well-known/oauth-protected-resource/mcp');
+ let resourceMatches=false;
+ if(metadata?.ok){try{const p=await bounded(metadata,32768);resourceMatches=p?.resource===RADAR+'/mcp';}catch{}}
+ const rpc=await request('/mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'},
+  body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list',params:{}})});
+ const challenge=rpc?.headers.get('WWW-Authenticate')??'';
+ return {worker:CF_WORKER,fetchedAt:at,health:{http:health?.status??null,jsonObject:healthJson},
+  oauthDiscovery:{http:metadata?.status??null,resourceMatches},
+  anonymousMcp:{http:rpc?.status??null,bearerChallenge:/^Bearer\b/i.test(challenge),denied:rpc?.status===401||rpc?.status===403},
+  coverage:'Fixed anonymous transport probes only. 401 with Bearer challenge is expected; no authenticated tool call, build identity or runtime error rate verified.'};
+}
 async function execute(name,a,e,fetcher){
  const read=gh(e,fetcher);
  switch(name){
@@ -117,6 +191,8 @@ async function execute(name,a,e,fetcher){
   audit(name,'created',{new_repository:result.full_name,repository_id:result.id,visibility:a.visibility});
   return {created:true,repository:result.full_name,id:result.id,visibility:a.visibility,url:'https://github.com/'+OWNER_LOGIN+'/'+a.name,default_branch:result.default_branch??null,requested_license:a.license,note:'Verify initialized files and grant the GitHub connector access separately if needed.'};
  }
+ case 'get_cf_deployments':return cfDeployments(e,fetcher,read);
+ case 'probe_radar_runtime':return probeRadar(fetcher);
  case 'get_deployment_status':{
   const d=await read('/deployments?per_page=5');if(!Array.isArray(d))fail('Unexpected deployments response');
   const deployments=await Promise.all(d.map(async x=>{if(!Number.isSafeInteger(x.id))fail('Invalid deployment ID');const s=await read('/deployments/'+x.id+'/statuses?per_page=1');return {id:x.id,environment:x.environment,sha:x.sha,created_at:x.created_at,status:s?.[0]?.state??null};}));return {deployments,coverage:'GitHub deployment records only; not a direct Cloudflare status check'};
@@ -163,13 +239,13 @@ export async function handleAuthorized(req,e,scopes,fetcher=fetch){
  if(!Object.hasOwn(msg,'id'))return new Response(null,{status:202,headers});
  const reply=result=>json({jsonrpc:'2.0',id:msg.id,result});
  const error=(code,message)=>json({jsonrpc:'2.0',id:msg.id,error:{code,message}});
- if(msg.method==='initialize')return typeof msg.params?.protocolVersion==='string'?reply({protocolVersion:versions.includes(msg.params.protocolVersion)?msg.params.protocolVersion:versions[0],capabilities:{tools:{}},serverInfo:{name:'iloreto-devops',version:'0.1.0'},instructions:'Private owner-only repository maintenance. Never invoke write tools without explicit owner approval for exact inputs. Do not treat workflow dispatch as deletion.'}):error(-32602,'Missing protocol version');
+ if(msg.method==='initialize')return typeof msg.params?.protocolVersion==='string'?reply({protocolVersion:versions.includes(msg.params.protocolVersion)?msg.params.protocolVersion:versions[0],capabilities:{tools:{}},serverInfo:{name:'iloreto-devops',version:'0.1.0'},instructions:'Private owner-only repository maintenance and read-only Cloudflare deployment diagnostics. Never invoke write tools without explicit owner approval for exact inputs. Do not treat workflow dispatch as deletion or deployment metadata as runtime acceptance.'}):error(-32602,'Missing protocol version');
  if(msg.method==='ping')return reply({});
  if(msg.method==='tools/list')return reply({tools});
  if(msg.method!=='tools/call')return error(-32601,'Method not found');
  const def=schemas.find(x=>x[0]===msg.params?.name),a=msg.params?.arguments??{};
  if(!def||!object(a)||Object.keys(a).length!==Object.keys(def[2]).length||Object.keys(def[2]).some(k=>!Object.hasOwn(a,k)||typeof a[k]!=='string'))return error(-32602,'Invalid tool arguments');
  if(def[3]&&!scopes.has(WRITE))return json({error:'Insufficient scope'},403,{'WWW-Authenticate':challenge(e,READ+' '+WRITE,'insufficient_scope')});
- try{const value=await execute(def[0],a,e,fetcher);return reply({content:[{type:'text',text:JSON.stringify(value)}],isError:false});}catch(err){audit(def[0],'failed');const message=err instanceof Error?err.message:'';const safe=/^(GitHub HTTP \d+|Sports Radar (?:health|MCP) HTTP \d+|Invalid branch|Branch not in removable namespace|Unexpected repository or branch response|Unexpected PR response|Unexpected branches response|Unexpected branch record|Writes disabled|Exact owner confirmation required|Branch not eligible or tip changed|Metadata writes disabled|Repository creation disabled|Invalid repository parameters|Repository creation credential owner mismatch|Repository creation response not verified|Invalid description or confirmation|Repository description changed|Description update not verified|GitHub credential not configured|Owner approval environment not configured|Unexpected deployments response|Invalid deployment ID|Invalid league or date|Sports Radar MCP tool failed|Sports Radar response invalid|Payload too large|Missing response body)$/.test(message)?message:'Upstream request failed';return reply({content:[{type:'text',text:JSON.stringify({error:safe})}],isError:true});}
+ try{const value=await execute(def[0],a,e,fetcher);return reply({content:[{type:'text',text:JSON.stringify(value)}],isError:false});}catch(err){audit(def[0],'failed');const message=err instanceof Error?err.message:'';const safe=/^(GitHub HTTP \d+|Sports Radar (?:health|MCP) HTTP \d+|Invalid branch|Branch not in removable namespace|Unexpected repository or branch response|Unexpected PR response|Unexpected branches response|Unexpected branch record|Writes disabled|Exact owner confirmation required|Branch not eligible or tip changed|Metadata writes disabled|Repository creation disabled|Invalid repository parameters|Repository creation credential owner mismatch|Repository creation response not verified|Invalid description or confirmation|Repository description changed|Description update not verified|GitHub credential not configured|Owner approval environment not configured|Unexpected deployments response|Invalid deployment ID|Cloudflare diagnostics disabled|Cloudflare diagnostics credential not configured|Cloudflare HTTP \d+|Unexpected Cloudflare deployment response|Unexpected Cloudflare deployment record|Invalid league or date|Sports Radar MCP tool failed|Sports Radar response invalid|Payload too large|Missing response body)$/.test(message)?message:'Upstream request failed';return reply({content:[{type:'text',text:JSON.stringify({error:safe})}],isError:true});}
 }
 export default {fetch(request,env){return handle(request,env);}};
