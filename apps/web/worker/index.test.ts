@@ -855,3 +855,47 @@ test('UFC fighter history excludes conflicting duplicate bout outcomes',async()=
   assert.deepEqual(result.value.data.conflictingBoutIds,['10']);
   assert.equal(result.value.data.matchedCompletedBouts,0);
 });
+
+
+test('UFC profile preserves provider units and identity without exposing linked resources',async t=>{
+  const {readEspn}=await import('../../sports-mcp-core/espn-service.ts');
+  const mock=t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{
+    assert.equal(String(input),'https://sports.core.api.espn.com/v2/sports/mma/leagues/ufc/athletes/2504169');
+    assert.equal(init?.redirect,'manual');
+    return Response.json({id:'2504169',fullName:'Fixture Fighter',age:37,dateOfBirth:'1989-10-17T00:00:00Z',
+      displayHeight:"5' 10\"",displayWeight:'155 lbs',displayReach:'74 in',stance:'Orthodox',
+      weightClass:{text:'Lightweight'},association:{name:'Fixture gym'},
+      statistics:{$ref:'http://example.invalid/never-follow'},records:{$ref:'http://example.invalid/records'}});
+  });
+  const args={league:'ufc',athleteId:'2504169'};
+  const direct=await readEspn('get_ufc_fighter_profile',args,fetch);
+  assert.equal(direct.ok,true);if(!direct.ok)throw Error('Fixture failed');
+  assert.deepEqual(direct.value.data,{athleteId:'2504169',fullName:'Fixture Fighter',age:37,dateOfBirth:'1989-10-17',heightDisplay:"5' 10\"",weightDisplay:'155 lbs',reachDisplay:'74 in',stance:'Orthodox',weightClass:'Lightweight',association:'Fixture gym',missingFields:[]});
+  assert.match(direct.value.coverage,/not an official weigh-in/);
+  assert.ok(!JSON.stringify(direct.value.data).includes('$ref'));
+  const rpc=(await (await mcpRequest('tools/call',{name:'get_ufc_fighter_profile',arguments:args})).json() as any).result;
+  assert.equal(rpc.isError,false);
+  assert.deepEqual(JSON.parse(rpc.content[0].text).data,direct.value.data);
+  assert.equal(mock.mock.callCount(),2);
+});
+test('UFC profile fails identity mismatch and invalid arguments; missing metrics remain null',async()=>{
+  const {readEspn}=await import('../../sports-mcp-core/espn-service.ts');
+  const args={league:'ufc',athleteId:'123'};
+  let calls=0;const fetcher:typeof fetch=async()=>{calls++;return Response.json({id:'123',fullName:'Fixture',age:-1,dateOfBirth:'2020-02-31',displayHeight:70,displayReach:'',stance:{unexpected:'data'}})};
+  for(const change of [{athleteId:'../stats'},{league:'nba'},{athleteId:123}]){
+    assert.equal((await readEspn('get_ufc_fighter_profile',{...args,...change},fetcher)).ok,false);
+  }
+  assert.equal(calls,0);
+  const result=await readEspn('get_ufc_fighter_profile',args,fetcher);
+  assert.equal(result.ok,true);if(!result.ok)throw Error('Fixture failed');
+  for(const k of ['age','dateOfBirth','heightDisplay','weightDisplay','reachDisplay','stance','weightClass','association']){
+    assert.equal(result.value.data[k],null);
+    assert.ok((result.value.data.missingFields as string[]).includes(k));
+  }
+  for(const body of [{id:'124',fullName:'Other'},{id:'123'}]){
+    const r=await readEspn('get_ufc_fighter_profile',args,async()=>Response.json(body));
+    assert.equal(r.ok,false);
+  }
+  const failed=await readEspn('get_ufc_fighter_profile',args,async()=>new Response('unavailable',{status:403}));
+  assert.equal(failed.ok,false);if(!failed.ok)assert.match(failed.value.error,/403/);
+});
