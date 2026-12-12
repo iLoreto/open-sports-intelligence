@@ -115,6 +115,130 @@ def table_rows(table):
     return rows
 
 
+# Explicit display-label mapping. No fallback to ESPN, inferred zero or
+# automatic attribution of unlabeled statistical rows to totals/rounds.
+MISSING = {"", "--", "---", "-", "n/a"}
+PROFILE_METRICS = {
+    "SLpM": ("significantStrikesLandedPerMinute", "per_minute"),
+    "SApM": ("significantStrikesAbsorbedPerMinute", "per_minute"),
+    "Str. Acc.": ("significantStrikeAccuracy", "percent"),
+    "Str. Def.": ("significantStrikeDefense", "percent"),
+    "TD Avg.": ("takedownsPer15Minutes", "per_15_minutes"),
+    "TD Acc.": ("takedownAccuracy", "percent"),
+    "TD Def.": ("takedownDefense", "percent"),
+    "Sub. Avg.": ("submissionAttemptsPer15Minutes", "per_15_minutes"),
+}
+PAIRS = {"sig. str.": "significantStrikes", "total str.": "totalStrikes",
+         "td": "takedowns", "head": "headSignificantStrikes",
+         "body": "bodySignificantStrikes", "leg": "legSignificantStrikes",
+         "distance": "distanceSignificantStrikes",
+         "clinch": "clinchSignificantStrikes", "ground": "groundSignificantStrikes"}
+COUNTS = {"kd": "knockdowns", "sub. att": "submissionAttempts", "rev.": "reversals"}
+PERCENTS = {"sig. str. %": "significantStrikeAccuracy", "td %": "takedownAccuracy"}
+
+
+def metric_value(display, kind):
+    """Return value and reason without treating missing or malformed as zero."""
+    v = display.strip()
+    if v.casefold() in MISSING:
+        return None, "not_reported"
+    if kind == "percent":
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*%", v)
+        if m and 0 <= float(m[1]) <= 100:
+            return float(m[1]), None
+    elif kind in ("per_minute", "per_15_minutes"):
+        if re.fullmatch(r"\d{1,6}(?:\.\d{1,6})?", v):
+            return float(v), None
+    elif kind == "count":
+        if re.fullmatch(r"\d{1,6}", v):
+            return int(v), None
+    elif kind == "landed_attempted":
+        m = re.fullmatch(r"(\d{1,6})\s+of\s+(\d{1,6})", v, re.I)
+        if m and int(m[1]) <= int(m[2]):
+            return {"landed": int(m[1]), "attempted": int(m[2])}, None
+    elif kind == "seconds":
+        m = re.fullmatch(r"(\d{1,3}):([0-5]\d)", v)
+        if m:
+            return int(m[1]) * 60 + int(m[2]), None
+    return None, "invalid_display"
+
+
+def metric(display, unit):
+    value, reason = metric_value(display, unit)
+    return {"display": display, "value": value, "unit": unit, "missingReason": reason}
+
+
+def profile_metrics(labels):
+    result = {}
+    for label, (key, unit) in PROFILE_METRICS.items():
+        result[key] = metric(labels.get(label, ""), unit)
+    return result
+
+
+def normalized_fight_rows(tables, fighters):
+    """Normalize only explicit headers and exact fighter name/order mapping.
+
+    UFCStats has more than one table per bout. Until real layout fixtures
+    establish table contexts, do not sum rows or guess whether a row is a
+    round or an aggregate. Explicit Round cells can identify a round.
+    """
+    names = {f["name"]: f["id"] for f in fighters}
+    rows, rejected = [], []
+    if len(names) != 2:
+        return {"rows": [], "rejectedRows": [{"reason": "ambiguous_fighter_names"}]}
+    for ti, table in enumerate(tables):
+        headers = None
+        for ri, row in enumerate(table):
+            cells = row["cells"]
+            if all(c["header"] for c in cells):
+                headers = [c["values"][0].strip().casefold()
+                           if len(c["values"]) == 1 else "" for c in cells]
+                continue
+            if not headers or len(headers) != len(cells) or headers.count("fighter") != 1:
+                rejected.append({"table": ti, "row": ri, "reason": "unrecognized_headers"})
+                continue
+            order = cells[headers.index("fighter")]["values"]
+            if len(order) != 2 or set(order) != set(names):
+                rejected.append({"table": ti, "row": ri, "reason": "fighter_identity_mismatch"})
+                continue
+            fields = [{}, {}]
+            scope, round_number = "unclassified", None
+            invalid = False
+            for header, cell in zip(headers, cells):
+                if header == "round":
+                    v = cell["values"]
+                    m = re.fullmatch(r"(?:round\s+)?([1-5])", v[0], re.I) if len(v) == 1 else None
+                    if m:
+                        scope, round_number = "round", int(m[1])
+                    elif len(v) == 1 and v[0].casefold() in {"total", "totals"}:
+                        scope = "total"
+                    else:
+                        invalid = True
+                    continue
+                if header in PAIRS:
+                    key, unit = PAIRS[header], "landed_attempted"
+                elif header in COUNTS:
+                    key, unit = COUNTS[header], "count"
+                elif header in PERCENTS:
+                    key, unit = PERCENTS[header], "percent"
+                elif header == "ctrl":
+                    key, unit = "controlTime", "seconds"
+                else:
+                    continue
+                if len(cell["values"]) != 2 or key in fields[0]:
+                    invalid = True
+                    continue
+                for i, display in enumerate(cell["values"]):
+                    fields[i][key] = metric(display, unit)
+            if invalid or not fields[0]:
+                rejected.append({"table": ti, "row": ri, "reason": "ambiguous_or_no_metrics"})
+                continue
+            rows.append({"table": ti, "row": ri, "scope": scope, "round": round_number,
+                         "fighters": [{"id": names[name], "name": name, "metrics": fields[i]}
+                                      for i, name in enumerate(order)]})
+    return {"rows": rows, "rejectedRows": rejected}
+
+
 def extract(raw, source_url, captured_at):
     if len(raw) > MAX_BYTES:
         raise ValueError("HTML exceeds 2 MiB")
@@ -147,6 +271,7 @@ def extract(raw, source_url, captured_at):
     data = {"source": source_url, "capturedAt": captured_at,
             "importedAt": datetime.now(timezone.utc).isoformat(),
             "sha256": hashlib.sha256(raw).hexdigest(), **source,
+            "normalizationVersion": "ufcstats-offline-v1",
             "coverage": "Offline captured HTML only; displayed values, not verified live or complete."}
     if source["type"] == "fighter":
         name = next(root.walk(cls="b-content__title-highlight"), None)
@@ -154,7 +279,8 @@ def extract(raw, source_url, captured_at):
         if not name or not name.text() or not labels or not tables:
             raise ValueError("Unrecognized UFCStats fighter structure")
         data.update(fullName=name.text(), recordDisplay=record.text() if record else None,
-                    profileFields=labels, historyTables=tables)
+                    profileFields=labels, historyTables=tables,
+                    normalizedMetrics=profile_metrics(labels))
     else:
         fighters = []
         for person in root.walk(cls="b-fight-details__person"):
@@ -172,6 +298,7 @@ def extract(raw, source_url, captured_at):
         result_fields += [n.text() for n in root.walk(cls="b-fight-details__text-item_first")]
         data.update(fighters=fighters, resultFields=list(dict.fromkeys(result_fields)),
                     statisticalTables=tables,
+                    normalizedStatistics=normalized_fight_rows(tables, fighters),
                     statisticsAvailable=any(any(not c["header"] and len(c["values"]) == 2 for c in row["cells"][1:])
                                             for table in tables for row in table))
     return data
