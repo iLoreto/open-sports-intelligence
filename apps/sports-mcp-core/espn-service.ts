@@ -70,6 +70,10 @@ export async function readEspn(name: string, args: Record<string, unknown>, fetc
   const fail = (error: string): EspnResult => ({ ok: false, value: { error } });
   if (typeof args.league !== 'string' || !Object.hasOwn(portalLeagues, args.league)) return fail('Unsupported league');
   if (args.league === 'nations' && name !== 'get_scoreboard') return fail('Unsupported league');
+  if (name === 'get_ufc_fighter_history') {
+    if (args.league !== 'ufc') return fail('UFC league required');
+    return readUfcFighterHistory(args, fetcher);
+  }
   const path = portalLeagues[args.league];
   const base = 'https://site.api.espn.com/apis/site/v2/sports/' + path;
   let url: string;
@@ -132,4 +136,87 @@ export async function readEspn(name: string, args: Record<string, unknown>, fetc
       return providerFail(error.kind === 'http' ? error.message : 'Unexpected ESPN response');
     return providerFail('ESPN unavailable, invalid JSON, or response exceeds size limit');
   }
+}
+
+
+// #139: bounded, caller-selected historical samples from the verified UFC
+// scoreboard route. This is not a complete career log or a point-in-time archive.
+async function readUfcFighterHistory(args: Record<string, unknown>, fetcher: typeof fetch): Promise<EspnResult> {
+  const fail = (error: string): EspnResult => ({ ok: false, value: { error } });
+  const { athleteId, dates, cutoff } = args;
+  if (!numericId(athleteId) || !validDate(cutoff) || !Array.isArray(dates) ||
+      dates.length < 1 || dates.length > 10 ||
+      dates.some(d => !validDate(d) || d > cutoff) || new Set(dates).size !== dates.length)
+    return fail('Provide a numeric athleteId, UTC exclusive cutoff YYYYMMDD and 1–10 unique league-local scoreboard dates no later than cutoff');
+  const cutoffMs = Date.parse(cutoff.slice(0,4)+'-'+cutoff.slice(4,6)+'-'+cutoff.slice(6)+'T00:00:00Z');
+  if (cutoffMs > Date.now()) return fail('Cutoff must not be in the future');
+  const source = 'https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard';
+  const fetchedAt = new Date().toISOString();
+  const days = [...dates].sort().reverse() as string[];
+  type Bout = { cardId: string; boutId: string; date: string; opponentId: string; opponentName: string;
+    fighterName: string; division: string | null; result: 'win' | 'loss' | 'unknown';
+    scheduledRounds: number | null; source: string };
+  const history = new Map<string, Bout>();
+  const conflicts = new Set<string>();
+  const sources: { date: string; source: string; fetchedAt: string | null; status: string; error?: string }[] = [];
+  let malformed = 0;
+  let excluded = 0;
+  // Keep concurrent upstream connections below the Worker connection limit.
+  for (let i = 0; i < days.length; i += 4) {
+    const batch = days.slice(i, i+4);
+    const responses = await Promise.all(batch.map(date => readEspn('get_scoreboard', {league:'ufc',date}, fetcher)));
+    for (let j = 0; j < batch.length; j++) {
+      const day = batch[j], response = responses[j];
+      const url = source+'?dates='+day+'&limit=100';
+      if (!response.ok) {
+        sources.push({date:day,source:url,fetchedAt:response.value.fetchedAt??null,status:'error',error:response.value.error});
+        continue;
+      }
+      const events = response.value.data.events as unknown[];
+      sources.push({date:day,source:response.value.source,fetchedAt:response.value.fetchedAt,status:events.length?'retrieved':'empty'});
+      for (const card of events) {
+        if (!isObject(card) || !numericId(card.id) || !Array.isArray(card.competitions)) { malformed++; continue; }
+        for (const bout of card.competitions) {
+          if (!isObject(bout) || !numericId(bout.id) || !Array.isArray(bout.competitors)) { malformed++; continue; }
+          const participants = bout.competitors.filter(isObject);
+          if (!participants.some(p => p.id === athleteId)) continue;
+          if (participants.length !== 2 || bout.competitors.length !== 2 || participants.filter(p=>p.id===athleteId).length!==1) {malformed++;continue;}
+          const fighter = participants.find(p => p.id === athleteId)!;
+          const opponent = participants.find(p => p.id !== athleteId)!;
+          const name = (p: Record<string, unknown>) => isObject(p.athlete) && typeof p.athlete.fullName === 'string' && p.athlete.fullName.trim() ? p.athlete.fullName : null;
+          const fighterName=name(fighter), opponentName=name(opponent);
+          const status = isObject(bout.status) && isObject(bout.status.type) ? bout.status.type : null;
+          const time = typeof bout.date === 'string' ? Date.parse(bout.date) : NaN;
+          if (!status || !Number.isFinite(time) || !numericId(opponent.id) || !fighterName || !opponentName) {malformed++;continue;}
+          if (status.completed !== true || status.state !== 'post' || time >= cutoffMs) {excluded++;continue;}
+          const result = fighter.winner === true && opponent.winner === false ? 'win' :
+            fighter.winner === false && opponent.winner === true ? 'loss' : 'unknown';
+          const rounds = isObject(bout.format) && isObject(bout.format.regulation) ? bout.format.regulation.periods : null;
+          const entry: Bout = {cardId:card.id,boutId:bout.id,date:new Date(time).toISOString(),opponentId:opponent.id,
+            fighterName,opponentName,division:isObject(bout.type)&&typeof bout.type.abbreviation==='string'?bout.type.abbreviation:null,
+            result,scheduledRounds:typeof rounds==='number'&&Number.isInteger(rounds)&&rounds>0?rounds:null,source:url};
+          const key=bout.id, previous=history.get(key);
+          if (previous) {
+            const {source:oldSource,...oldData}=previous, {source:newSource,...newData}=entry;
+            if (JSON.stringify(oldData)!==JSON.stringify(newData)) conflicts.add(key);
+          } else history.set(key,entry);
+        }
+      }
+    }
+  }
+  const bouts=[...history.values()].filter(b=>!conflicts.has(b.boutId)).sort((a,b)=>b.date.localeCompare(a.date)||a.boutId.localeCompare(b.boutId));
+  const sample = (limit:number) => {
+    const rows=bouts.slice(0,limit);
+    return {sample:rows.length,wins:rows.filter(b=>b.result==='win').length,losses:rows.filter(b=>b.result==='loss').length,
+      unknown:rows.filter(b=>b.result==='unknown').length,bouts:rows};
+  };
+  const latest=bouts[0];
+  if (sources.every(s=>s.status==='error')) return {ok:false,value:{error:'All requested UFC scoreboard dates failed',source,fetchedAt}};
+  return {ok:true,value:{source,fetchedAt,
+    coverage:'Partial caller-selected dates only; not guaranteed career history or as-of snapshot. ESPN winner flags as retrieved today. Unknown outcomes are not draws. No historical career records, finish methods, round metrics or forecasts inferred.',
+    data:{athleteId,cutoffUtc:new Date(cutoffMs).toISOString(),sources,malformedRows:malformed,excludedRows:excluded,
+      conflictingBoutIds:[...conflicts],matchedCompletedBouts:bouts.length,
+      latestObservedFightDate:latest?.date??null,
+      daysSinceLatestObservedFight:latest?Math.floor((cutoffMs-Date.parse(latest.date))/86400000):null,
+      recent5:sample(5),recent10:sample(10)}}};
 }
