@@ -174,16 +174,67 @@ export async function readEspn(name: string, args: Record<string, unknown>, fetc
 // scoreboard route. This is not a complete career log or a point-in-time archive.
 async function readUfcFighterHistory(args: Record<string, unknown>, fetcher: typeof fetch): Promise<EspnResult> {
   const fail = (error: string): EspnResult => ({ ok: false, value: { error } });
-  const { athleteId, dates, cutoff } = args;
-  if (!numericId(athleteId) || !validDate(cutoff) || !Array.isArray(dates) ||
-      dates.length < 1 || dates.length > 10 ||
-      dates.some(d => !validDate(d) || d > cutoff) || new Set(dates).size !== dates.length)
-    return fail('Provide a numeric athleteId, UTC exclusive cutoff YYYYMMDD and 1–10 unique league-local scoreboard dates no later than cutoff');
+  const { athleteId, cutoff } = args;
+  if (!numericId(athleteId) || !validDate(cutoff))
+    return fail('Provide a numeric athleteId and UTC exclusive cutoff YYYYMMDD');
   const cutoffMs = Date.parse(cutoff.slice(0,4)+'-'+cutoff.slice(4,6)+'-'+cutoff.slice(6)+'T00:00:00Z');
   if (cutoffMs > Date.now()) return fail('Cutoff must not be in the future');
   const source = 'https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard';
   const fetchedAt = new Date().toISOString();
-  const days = [...dates].sort().reverse() as string[];
+  type Candidate = {cardId:string;boutId:string;day:string;gameDate:string;opponentId:string};
+  let discovery: {source:string;fetchedAt:string;listedEvents:number;malformedRows:number;unsupportedRows:number;excludedRows:number;eligibleDates:number;selected:Candidate[]} | undefined;
+  let days: string[];
+  if (args.dates === undefined) {
+    const indexSource='https://site.web.api.espn.com/apis/common/v3/sports/mma/ufc/athletes/'+athleteId;
+    const indexFetchedAt=new Date().toISOString();
+    const indexFail=(error:string):EspnResult=>({ok:false,value:{error,source:indexSource,fetchedAt:indexFetchedAt}});
+    let index:Record<string,unknown>;
+    try { index=await fetchEspnJson(indexSource,fetcher,'gateway'); }
+    catch(error) {
+      return indexFail(error instanceof EspnResponseError && error.kind==='http'?error.message:'ESPN UFC athlete event index unavailable or invalid; use explicit dates');
+    }
+    if(!isObject(index.athlete)||index.athlete.id!==athleteId||typeof index.athlete.fullName!=='string'||!index.athlete.fullName.trim()||
+        !Array.isArray(index.events)||!isObject(index.eventsMap))
+      return indexFail('ESPN UFC athlete event index identity or schema mismatch');
+    const map=index.eventsMap;
+    const eligible:Candidate[]=[];
+    let malformedRows=0,unsupportedRows=0,excludedRows=0;
+    const seen=new Set<string>();
+    const pacific=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'});
+    for(const uid of index.events){
+      if(typeof uid!=='string'){malformedRows++;continue;}
+      if(seen.has(uid))continue;
+      seen.add(uid);
+      // Live common-athlete schema: events are UID strings indexing eventsMap.
+      // Reject other sports/leagues rather than assuming UFC identity.
+      const match=/^s:3301~l:3321~e:(\d{1,12})~c:(\d{1,12})$/.exec(uid);
+      if(!match){unsupportedRows++;continue;}
+      const entry=Object.hasOwn(map,uid)?map[uid]:null;
+      if(!isObject(entry)||entry.uid!==uid||entry.id!==match[1]||!isObject(entry.opponent)||!numericId(entry.opponent.id)||
+          entry.opponent.id===athleteId||typeof entry.gameDate!=='string'||
+          !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(entry.gameDate)){
+        malformedRows++;continue;
+      }
+      const time=Date.parse(entry.gameDate);
+      if(!Number.isFinite(time)){malformedRows++;continue;}
+      if(time>=cutoffMs){excludedRows++;continue;}
+      const parts=pacific.formatToParts(new Date(time));
+      const day=['year','month','day'].map(k=>parts.find(p=>p.type===k)?.value??'').join('');
+      if(!validDate(day)){malformedRows++;continue;}
+      eligible.push({cardId:match[1],boutId:match[2],day,gameDate:new Date(time).toISOString(),opponentId:entry.opponent.id});
+    }
+    eligible.sort((a,b)=>b.gameDate.localeCompare(a.gameDate)||a.boutId.localeCompare(b.boutId));
+    const allDays=[...new Set(eligible.map(x=>x.day))];
+    days=allDays.slice(0,10);
+    if(!days.length)return indexFail('No eligible dated UFC events in athlete index; coverage incomplete, use explicit dates');
+    discovery={source:indexSource,fetchedAt:indexFetchedAt,listedEvents:index.events.length,malformedRows,unsupportedRows,excludedRows,
+      eligibleDates:allDays.length,selected:eligible.filter(x=>days.includes(x.day))};
+  } else {
+    const dates=args.dates;
+    if(!Array.isArray(dates)||dates.length<1||dates.length>10||dates.some(d=>!validDate(d)||d>cutoff)||new Set(dates).size!==dates.length)
+      return fail('Provide 1–10 unique league-local scoreboard dates no later than cutoff');
+    days=[...dates].sort().reverse() as string[];
+  }
   type Bout = { cardId: string; boutId: string; date: string; opponentId: string; opponentName: string;
     fighterName: string; division: string | null; result: 'win' | 'loss' | 'unknown';
     scheduledRounds: number | null; source: string };
@@ -220,6 +271,7 @@ async function readUfcFighterHistory(args: Record<string, unknown>, fetcher: typ
           const time = typeof bout.date === 'string' ? Date.parse(bout.date) : NaN;
           if (!status || !Number.isFinite(time) || !numericId(opponent.id) || !fighterName || !opponentName) {malformed++;continue;}
           if (status.completed !== true || status.state !== 'post' || time >= cutoffMs) {excluded++;continue;}
+          if(discovery&&!discovery.selected.some(x=>x.cardId===card.id&&x.boutId===bout.id&&x.opponentId===opponent.id)){excluded++;continue;}
           const result = fighter.winner === true && opponent.winner === false ? 'win' :
             fighter.winner === false && opponent.winner === true ? 'loss' : 'unknown';
           const rounds = isObject(bout.format) && isObject(bout.format.regulation) ? bout.format.regulation.periods : null;
@@ -244,8 +296,10 @@ async function readUfcFighterHistory(args: Record<string, unknown>, fetcher: typ
   const latest=bouts[0];
   if (sources.every(s=>s.status==='error')) return {ok:false,value:{error:'All requested UFC scoreboard dates failed',source,fetchedAt}};
   return {ok:true,value:{source,fetchedAt,
-    coverage:'Partial caller-selected dates only; not guaranteed career history or as-of snapshot. ESPN winner flags as retrieved today. Unknown outcomes are not draws. No historical career records, finish methods, round metrics or forecasts inferred.',
+    coverage:discovery?'Partial automatically discovered UFC event dates (up to ten Pacific-date probes); exact card, bout and opponent IDs cross-checked with completed scoreboards. Not guaranteed career history or as-of snapshot. Unknown outcomes are not draws; no finish methods, historical career records or forecasts inferred.':'Partial caller-selected dates only; not guaranteed career history or as-of snapshot. ESPN winner flags as retrieved today. Unknown outcomes are not draws. No historical career records, finish methods, round metrics or forecasts inferred.',
     data:{athleteId,cutoffUtc:new Date(cutoffMs).toISOString(),sources,malformedRows:malformed,excludedRows:excluded,
+      ...(discovery?{historyMode:'automatic',discovery:{...discovery,selectedDates:days,
+        unverifiedCandidates:discovery.selected.filter(x=>!bouts.some(b=>b.cardId===x.cardId&&b.boutId===x.boutId&&b.opponentId===x.opponentId)).map(x=>({cardId:x.cardId,boutId:x.boutId,day:x.day}))}}:{}),
       conflictingBoutIds:[...conflicts],matchedCompletedBouts:bouts.length,
       latestObservedFightDate:latest?.date??null,
       daysSinceLatestObservedFight:latest?Math.floor((cutoffMs-Date.parse(latest.date))/86400000):null,
