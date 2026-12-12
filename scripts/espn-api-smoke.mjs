@@ -42,3 +42,30 @@ if (process.env.GITHUB_EVENT_NAME !== 'schedule') {
     }
   }
 }
+
+
+// #139: discover the concrete athlete event shape before enabling automatic
+// history. No private $refs followed, no raw provider dump or scheduled probe.
+if (process.env.GITHUB_EVENT_NAME !== 'schedule') {
+  const { fetchEspnJson } = await import('../apps/sports-mcp-core/espn-service.ts');
+  for (const [athleteId, fullName] of [['2504169','Charles Oliveira'],['4881999','Diego Lopes']]) {
+    const source='https://site.web.api.espn.com/apis/common/v3/sports/mma/ufc/athletes/'+athleteId;
+    try {
+      const data=await fetchEspnJson(source,fetch,'gateway');
+      if(data.athlete?.id!==athleteId || data.athlete?.fullName!==fullName || !Array.isArray(data.events))
+        throw Error('Athlete identity or event array mismatch');
+      const first=data.events.slice(0,3);
+      const map=data.eventsMap;
+      // Limit diagnostic shape to three entries; no raw links or market data.
+      const safe=(value,depth=0)=>{
+        if(depth>3) return Array.isArray(value)?'array':typeof value;
+        if(Array.isArray(value))return value.slice(0,2).map(v=>safe(v,depth+1));
+        if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).slice(0,30).filter(([k])=>!/(url|href|link|ref|odds|bet|market)/i.test(k)).map(([k,v])=>[k,safe(v,depth+1)]));
+        return typeof value==='string'?value.slice(0,120):value;
+      };
+      console.log('UFC history shape '+JSON.stringify({athleteId,fullName,source,fetchedAt:new Date().toISOString(),eventCount:data.events.length,events:safe(first),mapType:Array.isArray(map)?'array':typeof map,mapEntries:map&&typeof map==='object'?safe(Object.entries(map).slice(0,3)):null}));
+    } catch(err) {
+      console.error('UFC history discovery unavailable '+athleteId+': '+(err instanceof Error?err.message:String(err)));
+    }
+  }
+}
