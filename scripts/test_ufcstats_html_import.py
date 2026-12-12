@@ -1,5 +1,8 @@
 import unittest
-from scripts.ufcstats_html_import import extract, detail_link
+import json
+import sqlite3
+from pathlib import Path
+from scripts.ufcstats_html_import import extract, detail_link, d1_snapshot_sql
 
 CAPTURE = "2026-01-01T00:00:00Z"
 FIGHT = "https://ufcstats.com/fight-details/aaaaaaaaaaaaaaaa"
@@ -141,6 +144,39 @@ class ImportTests(unittest.TestCase):
         html = PERSON.format(status="", id="b"*16, name="Alpha One") + PERSON.format(status="", id="c"*16, name="Beta Two")
         d = extract(html.encode(), FIGHT, CAPTURE)
         self.assertEqual(d["normalizedStatistics"], {"rows": [], "rejectedRows": []})
+
+
+    def test_d1_export_roundtrip_and_immutable_timestamp(self):
+        html = FIGHTER_HTML.replace("Alpha One", "O'Brien")
+        data = extract(html.encode(), FIGHTER, CAPTURE)
+        sql = d1_snapshot_sql(data)
+        with sqlite3.connect(":memory:") as db:
+            migration = Path(__file__).resolve().parents[1] / "apps/web/migrations/0003_ufcstats_snapshots.sql"
+            db.executescript(migration.read_text())
+            db.execute(sql)
+            row = db.execute("SELECT kind, provider_id, captured_at, snapshot_sha256, payload FROM ufcstats_snapshots").fetchone()
+            self.assertEqual(row[:4], ("fighter", "b"*16, "2026-01-01T00:00:00.000Z", data["sha256"]))
+            p = json.loads(row[4])
+            self.assertEqual(p["fullName"], "O'Brien")
+            self.assertEqual(p["normalizedMetrics"], data["normalizedMetrics"])
+            self.assertNotIn("historyTables", p)
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute(sql)
+            fight = extract(FIGHT_HTML.encode(), FIGHT, CAPTURE)
+            db.execute(d1_snapshot_sql(fight))
+            self.assertEqual(db.execute("SELECT count(*) FROM ufcstats_snapshots").fetchone()[0], 2)
+            p = json.loads(db.execute("SELECT payload FROM ufcstats_snapshots WHERE kind='fight'").fetchone()[0])
+            self.assertEqual(p["normalizedStatistics"], fight["normalizedStatistics"])
+            self.assertNotIn("statisticalTables", p)
+
+    def test_d1_export_rejects_insecure_source_and_oversize(self):
+        d = extract(FIGHTER_HTML.encode(), FIGHTER, CAPTURE)
+        with self.assertRaises(ValueError):
+            d1_snapshot_sql({**d, "source": FIGHTER.replace("https://", "http://")})
+        with self.assertRaises(ValueError):
+            d1_snapshot_sql({**d, "profileFields": {"x": "a"*61441}})
+        with self.assertRaises(ValueError):
+            d1_snapshot_sql({**d, "capturedAt": "2026-01-01T00:00:00.123456Z"})
 
 
 if __name__ == "__main__":

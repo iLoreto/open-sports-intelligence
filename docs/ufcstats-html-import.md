@@ -37,3 +37,32 @@ Fight captures add normalizedStatistics.rows and rejectedRows. Only recognized h
 Synthetic tests exercise units, missing and invalid values, reversed fighter order, explicit round markers, and ambiguous rows. Real fighter, completed bout (totals and rounds), and scheduled-page captures remain required for layout validation. Next gate: permission-cleared acquisition or operator-provided captures, validated layout/identity/history and dated snapshots, then shared normalized read service for portal and existing MCP. Keep dedicated UFC connector, model validation and forecasts gated on those results. No live ingestion, storage, production exposure or betting model in this change.
 
 Metric definition design reference: https://benyamindsmith.github.io/fightr/reference/ufcstats_data.html (secondary source, not a current UFCStats HTML fixture).
+
+
+## Candidate owner-only snapshot integration (#139)
+
+The existing Sports Radar Worker can read operator-imported normalized snapshots from the existing D1 DB binding. No new Worker, service credential, OAuth scope, acquisition automation, public API or dashboard route. The new read-only MCP tool is advertised within the existing authenticated owner boundary and fails closed unless UFCSTATS_SNAPSHOT_ACCESS=enabled and DB is present. Keep the flag absent until source permission and real-capture validation are complete.
+
+After review/approval, with an authorized actual saved fighter or fight page (never a synthetic fixture in production):
+
+```sh
+# From repository root: apply the isolated, idempotent table migration
+cd apps/web
+npx wrangler d1 execute DB --remote --file migrations/0003_ufcstats_snapshots.sql
+cd ../..
+# Operator-reviewed SQL from local capture; actual timestamp, not backdated
+python scripts/ufcstats_html_import.py fighter.html --source https://ufcstats.com/fighter-details/07225ba28ae309b6 --captured-at ACTUAL_UTC_ISO_TIMESTAMP --d1-sql > snapshot.sql
+# Inspect locally, do not commit or publish captures/SQL
+cd apps/web
+npx wrangler d1 execute DB --remote --file ../../snapshot.sql
+```
+
+The exporter uses a canonical HTTPS source and immutable primary key kind/provider ID/canonical UTC capture timestamp (milliseconds). It rejects oversized SQL/payloads, escapes SQL text, preserves the HTML hash and original imported time, and excludes raw HTML/history/statistical tables. A duplicate capture key fails rather than replacing prior evidence. Raw capture timestamp and origin are operator supplied, not independently authenticated. The hash identifies source bytes; not a cryptographic proof of source rights or authenticity. Do not import fixtures or personal data into production.
+
+Only after actual source and layout validation, configure UFCSTATS_SNAPSHOT_ACCESS=enabled on open-sports-intelligence (not DevOps); keep_vars preserves it. Refresh the existing Sports Radar tool discovery after deployment. Example tool: get_ufcstats_snapshot, arguments:
+```json
+{"kind":"fighter","providerId":"07225ba28ae309b6","cutoff":"2026-12-12T23:00:00.000Z"}
+```
+Use the real UFCStats ID and a nonfuture exclusive capture cutoff; the example is illustrative, not evidence of available data. Exactly one newest strictly earlier capture is read by bound SQL parameters; source ID, timestamp, hash, normalization version, metric units, fighter identities and row structure are validated. Results include ageSeconds and live=false; no fallback to ESPN, no automatic fetch or prediction. Missing/disabled storage and invalid snapshots return explicit errors. Capture data is not full fight history or guaranteed point-in-time truth. Raw history tables remain local until a validated history schema is implemented.
+
+Regression coverage includes SQLite execution of exported INSERT and migration, duplicate rejection, input bounds, owner MCP authorization and snapshot cutoff/identity checks. No remote D1 changes or actual data import performed by this PR. Real fixture acceptance, ingestion permission, identity mapping, historical features, UI/API parity and model validation remain separate gates.
