@@ -1,4 +1,4 @@
-name: UFCStats offline HTML import
+name: UFCStats browser and HTML import
 on:
   pull_request:
     paths:
@@ -8,6 +8,15 @@ on:
       - 'scripts/test_ufcstats_harvest.py'
       - '.github/workflows/ufcstats-html-import.yml'
   workflow_dispatch:
+    inputs:
+      fighter_id:
+        description: 'Optional real UFCStats fighter ID for authorized live smoke test'
+        required: false
+        type: string
+      permission_reference:
+        description: 'Actual source authorization reference (required for live smoke test)'
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
@@ -18,4 +27,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python -m pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium
       - run: python -m unittest scripts.test_ufcstats_html_import scripts.test_ufcstats_harvest -v
+      - name: Authorized live UFCStats smoke test (no remote writes)
+        if: github.event_name == 'workflow_dispatch' && inputs.fighter_id != ''
+        env:
+          UFC_FIGHTER_ID: ${{ inputs.fighter_id }}
+          UFC_PERMISSION_REFERENCE: ${{ inputs.permission_reference }}
+        run: python -m scripts.ufcstats_harvest --fighter-id "$UFC_FIGHTER_ID" --permission-reference "$UFC_PERMISSION_REFERENCE" --output "$RUNNER_TEMP/ufcstats-smoke.sql"
