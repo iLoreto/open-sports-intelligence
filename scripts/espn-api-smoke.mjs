@@ -25,3 +25,20 @@ for (const p of probes) {
 }
 console.log(probes.length - failed + '/' + probes.length + ' live endpoints passed');
 if (failed) process.exitCode = 1;
+
+
+// #139: verify both main-event athlete identities and projected profile fields
+// on PR/manual checks, not on the daily scheduled baseline.
+if (process.env.GITHUB_EVENT_NAME !== 'schedule') {
+  const { readEspn } = await import('../apps/sports-mcp-core/espn-service.ts');
+  for (const [athleteId, fullName] of [['2504169','Charles Oliveira'],['4881999','Diego Lopes']]) {
+    const r = await readEspn('get_ufc_fighter_profile', { league:'ufc', athleteId });
+    if (!r.ok || r.value.data.fullName !== fullName ||
+        !r.value.data.heightDisplay || !r.value.data.reachDisplay) {
+      console.error('FAIL UFC profile '+athleteId+': '+JSON.stringify(r.ok ? {name:r.value.data.fullName,missingFields:r.value.data.missingFields} : r.value));
+      process.exitCode = 1;
+    } else {
+      console.log('PASS UFC profile '+JSON.stringify(r.value));
+    }
+  }
+}
