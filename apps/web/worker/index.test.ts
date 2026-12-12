@@ -985,3 +985,41 @@ test('UFC automatic history caps scoreboard probes at ten distinct dates and exp
   assert.equal(data.discovery.unverifiedCandidates.length,10);
   assert.equal(data.matchedCompletedBouts,0);
 });
+
+
+// UFCStats offline captures must never fall back to an ESPN athlete or a later snapshot.
+test('UFCStats snapshot MCP uses exact provider ID, exclusive cutoff and owner-only reads',async()=>{
+ const {readUfcStatsSnapshot}=await import('../../sports-mcp-core/ufcstats-service.ts');
+ const id='a'.repeat(16), hash='b'.repeat(64), at='2026-01-01T00:00:00.000Z', cutoff='2026-01-02T00:00:00.000Z';
+ const args={kind:'fighter',providerId:id,cutoff};
+ const val=(unit:string,value:number|null)=>({display:value===null?'--':String(value),unit,value,missingReason:value===null?'not_reported':null});
+ const p={type:'fighter',id,source:'https://ufcstats.com/fighter-details/'+id,capturedAt:at,importedAt:at,sha256:hash,
+  normalizationVersion:'ufcstats-offline-v1',fullName:'Synthetic Fighter',recordDisplay:null,profileFields:{Reach:'--'},
+  normalizedMetrics:{significantStrikesLandedPerMinute:val('per_minute',3.25),significantStrikesAbsorbedPerMinute:val('per_minute',0),
+    significantStrikeAccuracy:val('percent',50),significantStrikeDefense:val('percent',null),
+    takedownsPer15Minutes:val('per_15_minutes',1.25),takedownAccuracy:val('percent',40),takedownDefense:val('percent',60),submissionAttemptsPer15Minutes:val('per_15_minutes',0)}};
+ let stored:any={captured_at:at,snapshot_sha256:hash,payload:JSON.stringify(p)},calls=0;
+ const DB:any={prepare(sql:string){calls++;assert.match(sql,/WHERE kind = \? AND provider_id = \? AND captured_at < \? ORDER BY captured_at DESC LIMIT 1/);
+  return {bind(...a:unknown[]){assert.deepEqual(a,['fighter',id,cutoff]);return {first:async()=>stored};}};}};
+ const env={DB,UFCSTATS_SNAPSHOT_ACCESS:'enabled'};
+ const req=(a:unknown=args)=>new Request('https://example.test/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'get_ufcstats_snapshot',arguments:a}})});
+ const noFetch=async()=>{throw Error('No upstream fetch allowed');};
+ const call=async(a:unknown=args,e:any=env)=>{const r=await handleMcp(req(a),noFetch,e,true);const j=await r.json() as any;return {error:j.error??j.result.isError,value:j.result?JSON.parse(j.result.content[0].text):null};};
+ assert.equal((await handleMcp(req(),noFetch,env,false)).status,401);
+ assert.equal((await call(args,{})).error,true);assert.equal(calls,0);
+ assert.equal((await call({...args,providerId:'123'})).error,true);assert.equal(calls,0);
+ assert.equal((await call({...args,cutoff:'2999-01-01T00:00:00.000Z'})).error,true);assert.equal(calls,0);
+ assert.equal((await call({...args,url:'https://example.test'})).error,true); // invalid arguments, no storage read
+ assert.equal(calls,0);
+ const direct=await readUfcStatsSnapshot(args,env);
+ const rpc=await call();
+ assert.equal(direct.ok,true);assert.equal(rpc.error,false);assert.deepEqual(rpc.value.data,p);
+ assert.equal(rpc.value.live,false);assert.deepEqual(rpc.value.data,(direct.value as any).data);
+ assert.equal(rpc.value.data.normalizedMetrics.significantStrikeDefense.value,null);
+ assert.equal(rpc.value.data.normalizedMetrics.significantStrikesAbsorbedPerMinute.value,0);
+ stored={...stored,captured_at:cutoff};assert.equal((await call()).error,true);
+ stored={captured_at:at,snapshot_sha256:hash,payload:JSON.stringify({...p,id:'c'.repeat(16)})};assert.equal((await call()).error,true);
+ stored={captured_at:at,snapshot_sha256:hash,payload:JSON.stringify({...p,normalizedMetrics:{...p.normalizedMetrics,takedownDefense:val('percent',101)}})};assert.equal((await call()).error,true);
+ stored={captured_at:at,snapshot_sha256:hash,payload:'x'.repeat(61441)};assert.equal((await call()).error,true);
+ stored=null;assert.equal((await call()).value.error,'No UFCStats snapshot before cutoff');
+});
