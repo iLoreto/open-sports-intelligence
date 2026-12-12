@@ -792,3 +792,66 @@ test('UFC lookup fails explicitly for absent, ambiguous, malformed and failed up
     assert.match(result.value.error,expected);assert.ok(result.value.source);assert.ok(result.value.fetchedAt);
   }
 });
+
+
+test('UFC fighter history uses completed dated bouts, excludes future and deduplicates',async t=>{
+  const {readEspn}=await import('../../sports-mcp-core/espn-service.ts');
+  const fighter=(id:string,winner:boolean)=>({id,athlete:{fullName:'Fighter '+id},winner,records:[{type:'total',summary:'99-0-0'}]});
+  const bout=(id:string,date:string,winner:boolean,completed=true)=>({id,date,competitors:[fighter('123',winner),fighter('456',!winner)],status:{type:{state:completed?'post':'pre',completed}},format:{regulation:{periods:3}}});
+  const older=bout('10','2020-01-02T00:00:00Z',false);
+  const recent=bout('11','2020-01-04T00:00:00Z',true);
+  const future=bout('12','2020-01-06T00:00:00Z',true);
+  const scheduled=bout('13','2020-01-03T00:00:00Z',false,false);
+  const unknown={...bout('14','2020-01-03T00:00:00Z',false),competitors:[fighter('123',false),fighter('456',false)]};
+  const mock=t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL)=>{
+    const url=new URL(String(input));assert.equal(url.origin,'https://site.api.espn.com');assert.match(url.pathname,/\/mma\/ufc\/scoreboard$/);
+    const day=url.searchParams.get('dates');
+    if(day==='20200101')return Response.json({events:[{id:'111',competitions:[older]}]});
+    if(day==='20200103')return Response.json({events:[{id:'111',competitions:[older]},{id:'222',competitions:[recent,unknown,scheduled,future]}]});
+    return new Response('Unavailable',{status:503});
+  });
+  const args={league:'ufc',athleteId:'123',dates:['20200101','20200103','20200104'],cutoff:'20200105'};
+  const direct=await readEspn('get_ufc_fighter_history',args,fetch);
+  assert.equal(direct.ok,true);if(!direct.ok)throw Error('Unexpected failure');
+  const data=direct.value.data as any;
+  assert.equal(data.matchedCompletedBouts,3);assert.equal(data.excludedRows,2);
+  assert.equal(data.recent5.sample,3);assert.equal(data.recent10.sample,3);
+  assert.equal(data.recent5.wins,1);assert.equal(data.recent5.losses,1);assert.equal(data.recent5.unknown,1);
+  assert.deepEqual(data.recent5.bouts.map((b:any)=>b.boutId),['11','14','10']);
+  assert.equal(data.daysSinceLatestObservedFight,1);
+  assert.equal(data.sources.filter((s:any)=>s.status==='error').length,1);
+  assert.ok(!JSON.stringify(data).includes('99-0-0'));assert.match(direct.value.coverage,/Partial caller-selected/);
+  const rpc=(await (await mcpRequest('tools/call',{name:'get_ufc_fighter_history',arguments:args})).json() as any).result;
+  assert.equal(rpc.isError,false);
+  const payload=JSON.parse(rpc.content[0].text);
+  assert.deepEqual(payload.data.recent5,data.recent5);
+  assert.equal(mock.mock.callCount(),6);
+});
+
+test('UFC fighter history validates bounds, exposes empty samples and rejects total provider failure',async()=>{
+  const {readEspn}=await import('../../sports-mcp-core/espn-service.ts');
+  const args={league:'ufc',athleteId:'123',dates:['20200101'],cutoff:'20200105'};
+  let count=0;const upstream:typeof fetch=async()=>{count++;return Response.json({events:[]});};
+  for(const changes of [{athleteId:'abc'},{league:'nba'},{dates:[]},{dates:['20200101','20200101']},{dates:['20200106']},{dates:['20200230']},{dates:Array.from({length:11},(_,i)=>'201912'+String(i+1).padStart(2,'0'))},{cutoff:'29990101'}]){
+    assert.equal((await readEspn('get_ufc_fighter_history',{...args,...changes},upstream)).ok,false);
+  }
+  assert.equal(count,0);
+  const empty=await readEspn('get_ufc_fighter_history',args,upstream);
+  assert.equal(empty.ok,true);if(!empty.ok)throw Error('Unexpected failure');
+  assert.equal(empty.value.data.matchedCompletedBouts,0);assert.equal(empty.value.data.daysSinceLatestObservedFight,null);
+  const failed=await readEspn('get_ufc_fighter_history',args,async()=>new Response('Unavailable',{status:503}));
+  assert.equal(failed.ok,false);
+});
+
+test('UFC fighter history excludes conflicting duplicate bout outcomes',async()=>{
+  const {readEspn}=await import('../../sports-mcp-core/espn-service.ts');
+  const args={league:'ufc',athleteId:'123',dates:['20200101','20200102'],cutoff:'20200105'};
+  const upstream:typeof fetch=async input=>{
+    const win=new URL(String(input)).searchParams.get('dates')==='20200101';
+    return Response.json({events:[{id:'111',competitions:[{id:'10',date:'2020-01-02T00:00:00Z',status:{type:{state:'post',completed:true}},competitors:[{id:'123',athlete:{fullName:'Alpha'},winner:win},{id:'456',athlete:{fullName:'Beta'},winner:!win}]}]}]});
+  };
+  const result=await readEspn('get_ufc_fighter_history',args,upstream);
+  assert.equal(result.ok,true);if(!result.ok)throw Error('Unexpected failure');
+  assert.deepEqual(result.value.data.conflictingBoutIds,['10']);
+  assert.equal(result.value.data.matchedCompletedBouts,0);
+});
