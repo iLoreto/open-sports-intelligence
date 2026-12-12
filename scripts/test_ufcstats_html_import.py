@@ -78,5 +78,70 @@ class ImportTests(unittest.TestCase):
             extract(FIGHT_HTML.encode(), FIGHT, "2999-01-01T00:00:00Z")
 
 
+    def test_normalized_career_metrics_units_and_missing(self):
+        html = FIGHTER_HTML.replace('</ul>', '''
+<li class="b-list__box-list-item"><i class="b-list__box-item-title">Str. Acc.:</i> 52%</li>
+<li class="b-list__box-list-item"><i class="b-list__box-item-title">SApM:</i> 0</li>
+<li class="b-list__box-list-item"><i class="b-list__box-item-title">TD Avg.:</i> 2.75</li>
+<li class="b-list__box-list-item"><i class="b-list__box-item-title">TD Def.:</i> 101%</li>
+<li class="b-list__box-list-item"><i class="b-list__box-item-title">Sub. Avg.:</i> ---</li>
+</ul>''')
+        d = extract(html.encode(), FIGHTER, CAPTURE)
+        m = d["normalizedMetrics"]
+        self.assertEqual(d["normalizationVersion"], "ufcstats-offline-v1")
+        self.assertEqual(m["significantStrikesLandedPerMinute"]["value"], 3.25)
+        self.assertEqual(m["significantStrikeAccuracy"]["value"], 52.0)
+        self.assertEqual(m["significantStrikeAccuracy"]["unit"], "percent")
+        self.assertEqual(m["significantStrikesAbsorbedPerMinute"]["value"], 0.0)
+        self.assertEqual(m["takedownsPer15Minutes"]["unit"], "per_15_minutes")
+        self.assertEqual(m["takedownDefense"]["missingReason"], "invalid_display")
+        self.assertIsNone(m["takedownDefense"]["value"])
+        self.assertEqual(m["submissionAttemptsPer15Minutes"]["missingReason"], "not_reported")
+        self.assertIsNone(m["significantStrikeDefense"]["value"])
+
+    def test_normalized_paired_metrics_unclassified_not_total(self):
+        d = extract(FIGHT_HTML.encode(), FIGHT, CAPTURE)
+        r = d["normalizedStatistics"]["rows"][0]
+        self.assertEqual(r["scope"], "unclassified")
+        self.assertIsNone(r["round"])
+        a, b = r["fighters"]
+        self.assertEqual(a["id"], "b"*16)
+        self.assertEqual(b["id"], "c"*16)
+        self.assertEqual(a["metrics"]["significantStrikes"]["value"], {"landed": 10, "attempted": 20})
+        self.assertEqual(b["metrics"]["significantStrikes"]["value"], {"landed": 0, "attempted": 0})
+        self.assertIsNone(a["metrics"]["takedowns"]["value"])
+        self.assertEqual(b["metrics"]["takedowns"]["value"], {"landed": 0, "attempted": 1})
+
+    def test_explicit_round_reversed_order_and_control_seconds(self):
+        table = '''<table class="b-fight-details__table"><tr>
+<th>Fighter</th><th>Round</th><th>Ctrl</th><th>KD</th><th>Sig. str.</th></tr>
+<tr><td><p>Beta Two</p><p>Alpha One</p></td><td>Round 2</td>
+<td><p>1:15</p><p>0:00</p></td><td><p>0</p><p>1</p></td>
+<td><p>5 of 4</p><p>2 of 8</p></td></tr></table>'''
+        d = extract(FIGHT_HTML.replace(TABLE, table).encode(), FIGHT, CAPTURE)
+        r = d["normalizedStatistics"]["rows"][0]
+        self.assertEqual((r["scope"], r["round"]), ("round", 2))
+        a, b = r["fighters"]
+        self.assertEqual(a["id"], "c"*16)
+        self.assertEqual(a["metrics"]["controlTime"]["value"], 75)
+        self.assertEqual(b["metrics"]["controlTime"]["value"], 0)
+        self.assertEqual(b["metrics"]["knockdowns"]["value"], 1)
+        self.assertIsNone(a["metrics"]["significantStrikes"]["value"])
+        self.assertEqual(a["metrics"]["significantStrikes"]["missingReason"], "invalid_display")
+
+    def test_reject_ambiguous_row_instead_of_assigning_to_fighter(self):
+        for html in (FIGHT_HTML.replace('<p>Beta Two</p>', '<p>Different Fighter</p>'),
+                     FIGHT_HTML.replace('<p>10 of 20</p><p>0 of 0</p>', '<p>10 of 20</p>'),
+                     FIGHT_HTML.replace('<th>TD</th>', '<th>Sig. str.</th>')):
+            d = extract(html.encode(), FIGHT, CAPTURE)
+            self.assertEqual(d["normalizedStatistics"]["rows"], [])
+            self.assertEqual(len(d["normalizedStatistics"]["rejectedRows"]), 1)
+
+    def test_no_round_statistics_for_scheduled_fight(self):
+        html = PERSON.format(status="", id="b"*16, name="Alpha One") + PERSON.format(status="", id="c"*16, name="Beta Two")
+        d = extract(html.encode(), FIGHT, CAPTURE)
+        self.assertEqual(d["normalizedStatistics"], {"rows": [], "rejectedRows": []})
+
+
 if __name__ == "__main__":
     unittest.main()
