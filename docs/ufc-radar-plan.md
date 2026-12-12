@@ -28,3 +28,17 @@ Pre-implementation live evidence from the existing installed MCP: 20260307 retur
 
 ## Phase 2b — pending source validation
 ESPN athlete detail, stats and gamelog endpoint variants could not be verified directly in the current research runtime; do not enable speculative URLs. Evaluate official UFCStats historical fight/round data and physical profiles, official UFC weigh-ins, and ESPN athlete resources using known IDs and permitted access under #123. Establish approved source contract, stable cross-provider identity mapping, explicit metric definitions and as-of snapshot semantics before enabling ingestion. No automated scraping, new provider, entitlement change, or validated probabilities introduced here.
+
+
+## Phase 2c — automatic fighter history date discovery (candidate)
+PR #187 is merged, its five post-merge workflows passed, and the existing installed history tool passed a fresh March 7 sample at 2026-12-12 20:34 UTC. The new fighter-profile tool was not yet exposed in the current ChatGPT session; production profile acceptance is separate. #188 offline UFCStats importer is merged, but live HTML acquisition remains unverified.
+
+PR #189 initial diagnostic run 49023188189 (2026-12-12 20:35 UTC) verified the actual ESPN common athlete JSON for Charles Oliveira (2504169, 49 event entries) and Diego Lopes (4881999, 36 entries). The events array contains compound sport/league/card/bout UID strings; eventsMap is keyed by those UIDs and contains card ID, uid, gameDate, gameResult, opponent and status. These counts are provider index entries, not validated complete career totals.
+
+Candidate extension to existing get_ufc_fighter_history: omit dates to discover up to ten recent distinct Pacific-date scoreboard probes from this index. Example:
+```json
+{"league":"ufc","athleteId":"2504169","cutoff":"20261212"}
+```
+Verify athlete identity, UFC league UID, matching card ID, bout UID, date and opponent ID. Derive candidate dates from provider gameDate in America/Los_Angeles; international or timezone mismatches may remain unverified. Use the existing dated scoreboard service to match the exact card/bout/opponent IDs and exclude unfinished or post-cutoff bouts. Do not trust index gameResult alone. Return the original recent-five/ten observed samples, date-source outcomes, index provenance, selected dates and unverified candidates. Never treat a failed request or incomplete sample as a career total. Explicit dates retain the existing mode and output. At most one bounded index request and ten bounded scoreboard requests; no new provider, automatic retry, background scan or authentication changes. Historical data is not a point-in-time archive.
+
+Fixture tests cover identity mismatch, malformed/missing index, UTC cutoff, Pacific dates, duplicate keys, cross-check mismatches, upstream 403, manual compatibility and ten-date cap. Live PR/manual ESPN checks require a known completed bout for each fighter, report all missing/unverified candidates and do not add scheduled discovery. CI and installed-tool acceptance required; refresh schema after approved deployment. Full career results, finish methods, granular statistics, official weigh-ins and probability model remain separate.
