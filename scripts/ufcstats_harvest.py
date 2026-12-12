@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Permission-gated direct UFCStats acquisition; never bypass access controls."""
+"""Permission-gated headless Chromium UFCStats acquisition."""
 import argparse
 from datetime import datetime, timezone
 from pathlib import Path
@@ -7,8 +7,6 @@ import re
 import sqlite3
 import subprocess
 import time
-from urllib.error import HTTPError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from scripts.ufcstats_html_import import MAX_BYTES, Tree, detail_link, extract, d1_snapshot_sql
 
@@ -18,11 +16,6 @@ ID = re.compile(r"[0-9a-f]{16}")
 MAX_REQUESTS = 80
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "apps/web/migrations/0003_ufcstats_snapshots.sql"
-
-
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
 
 
 def source_url(kind, provider_id):
@@ -35,25 +28,63 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def direct_get(kind, provider_id):
-    source = source_url(kind, provider_id)
-    request = Request(source.replace(SOURCE, HOST, 1), headers={
-        "User-Agent": "iLoreto-Sports-Radar/1.0 (authorized UFCStats ingestion)",
-        "Accept": "text/html",
-    })
-    try:
-        with build_opener(NoRedirect()).open(request, timeout=20) as response:
-            if response.status != 200 or response.headers.get_content_type() != "text/html":
-                raise ValueError("UFCStats did not return HTML")
-            raw = response.read(MAX_BYTES + 1)
-    except HTTPError as exc:
-        raise ValueError(f"UFCStats HTTP {exc.code}; acquisition stopped without retry") from exc
-    if len(raw) > MAX_BYTES:
-        raise ValueError("UFCStats HTML exceeds limit")
-    body = raw.decode("utf-8-sig")
-    if re.search(r"checking your browser|this site requires javascript|verify you are human|cf-chl-|challenge-platform", body, re.I):
-        raise ValueError("UFCStats browser verification; acquisition stopped")
-    return raw, utc_now()
+class BrowserAcquirer:
+    """Ordinary Chromium navigation, with JavaScript enabled; no challenge solving."""
+
+    def __init__(self):
+        self.manager = self.browser = self.context = None
+
+    def __enter__(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError as exc:
+            raise ValueError("Install Playwright and Chromium before harvesting") from exc
+        try:
+            self.manager = sync_playwright().start()
+            self.browser = self.manager.chromium.launch(headless=True)
+            self.context = self.browser.new_context()
+            return self
+        except Exception:
+            self.__exit__(None, None, None)
+            raise
+
+    def __exit__(self, *_):
+        try:
+            if self.browser:
+                self.browser.close()
+        finally:
+            if self.manager:
+                self.manager.stop()
+
+    def __call__(self, kind, provider_id):
+        from playwright.sync_api import Error as BrowserError
+        source = source_url(kind, provider_id)
+        allowed = {source, source.replace(SOURCE, HOST, 1)}
+        page = self.context.new_page()
+        try:
+            response = page.goto(source, wait_until="domcontentloaded", timeout=20000)
+            if not response or response.status >= 400:
+                raise ValueError(f"UFCStats HTTP {response.status if response else 'unavailable'}")
+            if page.url.rstrip("/") not in allowed:
+                raise ValueError("Unexpected UFCStats destination")
+            selector = {
+                "event": "tr[data-link*='/fight-details/'], tr a[href*='/fight-details/']",
+                "fighter": ".b-content__title-highlight",
+                "fight": ".b-fight-details__person-name",
+            }[kind]
+            # Wait for normal page rendering. No interaction with verification widgets,
+            # retries, altered fingerprints, proxies or CAPTCHA solving.
+            page.locator(selector).first.wait_for(state="attached", timeout=15000)
+            if page.url.rstrip("/") not in allowed:
+                raise ValueError("Unexpected UFCStats destination")
+            raw = page.content().encode("utf-8")
+            if len(raw) > MAX_BYTES:
+                raise ValueError("UFCStats HTML exceeds limit")
+            return raw, utc_now()
+        except BrowserError as exc:
+            raise ValueError("UFCStats browser navigation/rendering failed or statistics unavailable") from exc
+        finally:
+            page.close()
 
 
 def event_fights(raw):
@@ -76,10 +107,13 @@ def event_fights(raw):
     return result
 
 
-def harvest(seeds, permission_reference, fetch=direct_get, pause=time.sleep):
+def harvest(seeds, permission_reference, fetch=None, pause=time.sleep):
     """All-or-nothing acquisition and normalization; no writes on source failure."""
     if not permission_reference or not permission_reference.strip():
         raise ValueError("Documented source authorization is required")
+    if fetch is None:
+        with BrowserAcquirer() as browser:
+            return harvest(seeds, permission_reference, fetch=browser, pause=pause)
     queue = list(dict.fromkeys(seeds))
     if not queue or len(queue) > MAX_REQUESTS:
         raise ValueError("Invalid request count")
