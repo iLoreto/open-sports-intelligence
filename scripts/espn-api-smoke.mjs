@@ -44,28 +44,29 @@ if (process.env.GITHUB_EVENT_NAME !== 'schedule') {
 }
 
 
-// #139: discover the concrete athlete event shape before enabling automatic
-// history. No private $refs followed, no raw provider dump or scheduled probe.
+// #139: check the automatic history service using the live indexed athlete
+// and dated scoreboards. No new requests on the daily scheduled baseline.
 if (process.env.GITHUB_EVENT_NAME !== 'schedule') {
-  const { fetchEspnJson } = await import('../apps/sports-mcp-core/espn-service.ts');
-  for (const [athleteId, fullName] of [['2504169','Charles Oliveira'],['4881999','Diego Lopes']]) {
-    const source='https://site.web.api.espn.com/apis/common/v3/sports/mma/ufc/athletes/'+athleteId;
-    try {
-      const data=await fetchEspnJson(source,fetch,'gateway');
-      if(data.athlete?.id!==athleteId || data.athlete?.fullName!==fullName || !Array.isArray(data.events))
-        throw Error('Athlete identity or event array mismatch');
-      const first=data.events.slice(0,3);
-      const map=data.eventsMap;
-      // Limit diagnostic shape to three entries; no raw links or market data.
-      const safe=(value,depth=0)=>{
-        if(depth>3) return Array.isArray(value)?'array':typeof value;
-        if(Array.isArray(value))return value.slice(0,2).map(v=>safe(v,depth+1));
-        if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).slice(0,30).filter(([k])=>!/(url|href|link|ref|odds|bet|market)/i.test(k)).map(([k,v])=>[k,safe(v,depth+1)]));
-        return typeof value==='string'?value.slice(0,120):value;
-      };
-      console.log('UFC history shape '+JSON.stringify({athleteId,fullName,source,fetchedAt:new Date().toISOString(),eventCount:data.events.length,events:safe(first),mapType:Array.isArray(map)?'array':typeof map,mapEntries:map&&typeof map==='object'?safe(Object.entries(map).slice(0,3)):null}));
-    } catch(err) {
-      console.error('UFC history discovery unavailable '+athleteId+': '+(err instanceof Error?err.message:String(err)));
+  const { readEspn } = await import('../apps/sports-mcp-core/espn-service.ts');
+  // Freeze a historical regression cutoff; today’s fights must not appear.
+  for (const [athleteId,expectedBout] of [['2504169','401838265'],['4881999','401863580']]) {
+    const result=await readEspn('get_ufc_fighter_history',{league:'ufc',athleteId,cutoff:'20261212'});
+    if(!result.ok){
+      console.error('FAIL UFC automatic history '+athleteId+': '+JSON.stringify(result.value));
+      process.exitCode=1;
+      continue;
     }
+    const data=result.value.data;
+    const latest=data.recent10?.bouts??[];
+    const evidence={athleteId,source:result.value.source,fetchedAt:result.value.fetchedAt,
+      discoverySource:data.discovery?.source,listedEvents:data.discovery?.listedEvents,
+      requestedDates:data.discovery?.selectedDates,matchedCompletedBouts:data.matchedCompletedBouts,
+      failedDates:data.sources.filter(s=>s.status==='error').map(s=>({date:s.date,error:s.error})),
+      unverifiedCandidates:data.discovery?.unverifiedCandidates,
+      recent:latest.map(b=>({boutId:b.boutId,date:b.date,opponentName:b.opponentName,result:b.result}))};
+    if(data.historyMode!=='automatic'||!latest.some(b=>b.boutId===expectedBout)){
+      console.error('FAIL UFC automatic history '+JSON.stringify(evidence));
+      process.exitCode=1;
+    }else console.log('PASS UFC automatic history '+JSON.stringify(evidence));
   }
 }
