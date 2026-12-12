@@ -7,6 +7,14 @@ on:
       - 'scripts/ufcstats_harvest.py'
       - 'scripts/test_ufcstats_harvest.py'
       - '.github/workflows/ufcstats-html-import.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/ufcstats_html_import.py'
+      - 'scripts/test_ufcstats_html_import.py'
+      - 'scripts/ufcstats_harvest.py'
+      - 'scripts/test_ufcstats_harvest.py'
+      - '.github/workflows/ufcstats-html-import.yml'
   workflow_dispatch:
     inputs:
       fighter_id:
@@ -21,7 +29,8 @@ permissions:
   contents: read
 jobs:
   parser:
-    runs-on: ubuntu-latest
+    # Playwright 1.51 supports Noble; ubuntu-latest now resolves to 26.04.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
