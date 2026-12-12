@@ -55,3 +55,15 @@ After approved merge, dispatch MoneyPuck private release on main with operation 
 
 ## Gateway access policy revision (#172 / #122)
 Owner approved locking down all 17 MCP tools at the canonical Sports Radar /mcp URL. The static test bearer secret and anonymous ESPN MCP path are removed; the private MoneyPuck HTTP service remains inaccessible. Follow docs/espn-api/mcp.md for OAuth rollout. Existing web API authentication and cache parity are separate tasks. No R2 or harvester changes.
+
+## Owner-triggered provider refresh (existing snapshot)
+
+The private release workflow exposes a `refresh` operation. It runs the shared harvester on the GitHub Actions Node runner rather than inside the Cloudflare Worker, so CSV parsing is not subject to Worker CPU limits. This is a real provider harvest, not a timestamp change or offline import.
+
+1. Confirm authorized use of the four published MoneyPuck CSVs and no external harvester/download overlap. In Cloudflare, pause/remove all cron triggers for the private `moneypuck-harvester` Worker and verify that any in-flight scheduled invocation has finished. Leave the cron paused throughout the workflow. The refresh checks the live Cloudflare schedule inventory before touching R2 or downloading data; a denied, malformed or nonempty response stops the operation.
+2. In GitHub Actions, select **MoneyPuck private release → Run workflow**, branch `main`, operation `refresh`, confirmation `APPROVE-PRIVATE-MONEYPUCK`. Only the repository owner can dispatch this private job; the existing environment and concurrency group apply. It never deploys a Worker, changes OAuth settings, or exposes a public endpoint.
+3. The shared 24-hour attempt budget still applies, including failed attempts. If blocked, wait until at least 24 hours after the timestamp in private R2 `last-attempt.json`. Do not delete or edit the marker to force a download. A provider failure is reported as a failed workflow; do not evade provider access controls.
+4. On success, the four datasets are validated and stored in a new immutable snapshot; `current.json` is published last. The existing strict remote verification checks raw and projected files, season, freshness and ten cached queries. Confirm installed Sports Radar reports `origin: provider-harvest`, `stale: false` and a new timestamp. If the harvest fails before publication, the previous manifest remains intact. A later verification failure requires investigation, not a blind rerun.
+5. After the job has completed and no refresh is running, the owner may restore the original `0 12 * * *` UTC trigger in Cloudflare. Do not restore it during the manual job. This operation is a recovery path, not a permanent scheduler migration; the underlying scheduled execution failure and observability remain separate follow-up work.
+
+The 24-hour limit is an internal conservative request budget, not a claim that MoneyPuck publishes a formal 24-hour API quota. Do not increase frequency without reviewing provider permissions and data publication cadence.

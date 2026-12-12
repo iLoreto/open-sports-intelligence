@@ -14,6 +14,17 @@ export async function seedInitial(bucket:WriteBucket,assertNoHarvester:()=>Promi
   return {status:'initialized',manifest};
 }
 
+// Owner-triggered refresh uses the same provider budget and atomic publication
+// as the scheduled Worker. The operator must first pause the live cron and
+// ensure no invocation is still running; the API preflight fails closed.
+export async function refreshExisting(bucket:WriteBucket,assertCronPaused:()=>Promise<void>,fetcher:typeof fetch=fetch,now=new Date()){
+  await assertCronPaused();
+  await readManifest(bucket); // This operation is not an initial seed.
+  const manifest=await harvestIfDue(bucket,fetcher,now);
+  if(!manifest)throw Error('Harvest cooldown active: no new upstream requests made; retry at least 24 hours after the last attempt');
+  return {status:'refreshed',manifest};
+}
+
 // Operator-staged data is not a provider refresh. Preserve a valid attempt
 // marker; if it was deleted or corrupted, restore a conservative cooldown
 // before publishing the first snapshot or enabling the scheduled Worker.
@@ -107,10 +118,20 @@ export function cloudflareSeedAdapter(account:string,token:string,request:typeof
     if(!data.success||!Array.isArray(data.result)||data.result_info?.cursor||(data.result_info?.total_count??0)>data.result.length)throw Error('Incomplete Worker inventory');
     if(data.result.some(w=>w.id==='moneypuck-harvester'))throw Error('Harvester already deployed with no snapshot; stop and inspect scheduled execution before seeding');
   }
-  return {bucket,assertNoHarvester};
+  async function assertCronPaused(){
+    const r=await call(root+'/workers/scripts/moneypuck-harvester/schedules');
+    if(!r.ok)throw Error('Cannot verify paused harvester cron: HTTP '+r.status);
+    const data=await r.json() as {success?:boolean;result?:unknown[]|{schedules?:unknown[]};result_info?:{cursor?:string;total_count?:number}};
+    const schedules=Array.isArray(data.result)?data.result:data.result?.schedules;
+    if(data.success!==true||!Array.isArray(schedules)||data.result_info?.cursor||(data.result_info?.total_count??0)>schedules.length)throw Error('Cannot verify paused harvester cron: incomplete schedule inventory');
+    if(schedules.length!==0)throw Error('Pause all moneypuck-harvester cron triggers and ensure no invocation is running before manual refresh');
+  }
+  return {bucket,assertNoHarvester,assertCronPaused};
 }
 if(import.meta.main){
-  const {bucket,assertNoHarvester}=cloudflareSeedAdapter(process.env.CLOUDFLARE_ACCOUNT_ID??'',process.env.CLOUDFLARE_API_TOKEN??'');
-  const result=process.argv.includes('--recover')?await recoverInitial(bucket,assertNoHarvester):await seedInitial(bucket,assertNoHarvester);
+  const {bucket,assertNoHarvester,assertCronPaused}=cloudflareSeedAdapter(process.env.CLOUDFLARE_ACCOUNT_ID??'',process.env.CLOUDFLARE_API_TOKEN??'');
+  const args=process.argv.slice(2);
+  if(args.length>1||args.some(arg=>arg!=='--recover'&&arg!=='--refresh'))throw Error('Unknown or conflicting harvest operation');
+  const result=args.includes('--refresh')?await refreshExisting(bucket,assertCronPaused):args.includes('--recover')?await recoverInitial(bucket,assertNoHarvester):await seedInitial(bucket,assertNoHarvester);
   console.log(JSON.stringify(result,null,2));
 }
