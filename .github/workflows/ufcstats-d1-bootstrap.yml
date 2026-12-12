@@ -10,11 +10,6 @@ on:
       - 'apps/web/migrations/0003_ufcstats_snapshots.sql'
       - '.github/workflows/ufcstats-d1-bootstrap.yml'
   workflow_dispatch:
-    inputs:
-      confirmation:
-        description: Enter APPROVE-UFCSTATS-D1 to retry the fixed migration
-        required: true
-        type: string
 permissions:
   contents: read
 jobs:
@@ -47,35 +42,3 @@ jobs:
           assert [(c[1], c[2], c[3], c[5]) for c in columns] == [('kind','TEXT',1,1),('provider_id','TEXT',1,2),('captured_at','TEXT',1,3),('snapshot_sha256','TEXT',1,0),('payload','TEXT',1,0)]
           assert db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").fetchall() == [('sentinel',), ('ufcstats_snapshots',)]
           PY
-  bootstrap:
-    needs: validate
-    if: github.repository == 'iLoreto/open-sports-intelligence' && github.ref == 'refs/heads/main' && github.actor == 'iLoreto' && github.triggering_actor == 'iLoreto' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.confirmation == 'APPROVE-UFCSTATS-D1'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency:
-      group: ufcstats-d1-bootstrap
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - run: npm ci --no-audit --no-fund
-        working-directory: apps/web
-      - name: Apply fixed UFCStats migration and verify schema
-        working-directory: apps/web
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" || -z "$CLOUDFLARE_API_TOKEN" ]]; then
-            echo '::error::Existing repository Cloudflare deployment credentials are unavailable. No database change attempted.'
-            exit 1
-          fi
-          npx --no-install wrangler d1 execute DB --remote --file migrations/0003_ufcstats_snapshots.sql
-          npx --no-install wrangler d1 execute DB --remote --command 'PRAGMA table_info(ufcstats_snapshots)' --json > "$RUNNER_TEMP/ufcstats-columns.json"
-          jq -e 'type == "array" and length == 1 and .[0].success == true and (.[0].results | map([.name,.type,.notnull,.pk]) == [["kind","TEXT",1,1],["provider_id","TEXT",1,2],["captured_at","TEXT",1,3],["snapshot_sha256","TEXT",1,0],["payload","TEXT",1,0]])' "$RUNNER_TEMP/ufcstats-columns.json" >/dev/null
-          echo 'UFCStats D1 table schema verified. No captures imported, no access flag enabled, no existing records modified.' >> "$GITHUB_STEP_SUMMARY"
