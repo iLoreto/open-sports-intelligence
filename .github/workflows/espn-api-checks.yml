@@ -7,6 +7,7 @@ on:
     paths:
       - 'docs/espn-api/**'
       - 'scripts/espn-api-smoke.mjs'
+      - 'scripts/ufc-espn-discovery*.mjs'
       - '.github/workflows/espn-api-checks.yml'
 jobs:
   live-probes:
@@ -19,3 +20,8 @@ jobs:
         with:
           node-version: '24'
       - run: node scripts/espn-api-smoke.mjs
+      - name: UFC discovery fixture tests
+        run: node --test scripts/ufc-espn-discovery.test.mjs
+      - name: UFC athlete endpoint discovery (diagnostic only)
+        if: github.event_name != 'schedule'
+        run: node scripts/ufc-espn-discovery.mjs
