@@ -51,3 +51,52 @@ test('obsolete secret configuration endpoint is not available', async () => {
   const response = await worker.fetch(request('/api/nba/config-status'), { ASSETS: assets });
   assert.equal(response.status, 404);
 });
+
+test('NBA comparison retries a transient 520 and avoids unnecessary older schedules', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls: string[] = [];
+  const count = new Map<string, number>();
+  const now = new Date();
+  const season = now.getUTCFullYear() + (now.getUTCMonth() >= 8 ? 1 : 0);
+  const events = Array.from({ length: 5 }, (_, i) => ({
+    id: String(2001 + i), date: new Date(now.getTime() - (i + 1) * 86400000).toISOString(),
+    status: { type: { completed: true } },
+    competitions: [{ competitors: [
+      { homeAway: 'home', team: { abbreviation: 'DEN' }, score: '110' },
+      { homeAway: 'away', team: { abbreviation: 'CHA' }, score: '100' }
+    ] }]
+  }));
+  globalThis.fetch = async input => {
+    const url = String(input);
+    calls.push(url);
+    assert.equal(new URL(url).searchParams.get('season'), String(season));
+    count.set(url, (count.get(url) || 0) + 1);
+    if (url.includes('/den/') && count.get(url) === 1) return new Response('Transient origin error', { status: 520 });
+    return Response.json({ events });
+  };
+  try {
+    const response = await worker.fetch(request('/api/nba/compare?left=8&right=4&sample=5'), { ASSETS: assets });
+    assert.equal(response.status, 200);
+    const body = await response.json() as any;
+    assert.equal(body.left.games, 5);
+    assert.equal(body.right.games, 5);
+    assert.equal(body.partial, false);
+    assert.equal(calls.length, 3);
+    assert.equal(count.size, 2);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('NBA comparison does not retry permanent upstream denial or replace it with old data', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = async input => {
+    calls.push(String(input));
+    return new Response('Forbidden', { status: 403 });
+  };
+  try {
+    const response = await worker.fetch(request('/api/nba/compare?left=8&right=4&sample=5'), { ASSETS: assets });
+    assert.equal(response.status, 502);
+    assert.match((await response.json() as any).message, /403/);
+    assert.equal(calls.length, 2);
+  } finally { globalThis.fetch = originalFetch; }
+});

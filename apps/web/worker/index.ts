@@ -35,37 +35,52 @@ async function espnComparison(left: number, right: number, sample: number) {
   };
   const teamPaths = [left, right].map(appTeamToEspnPath).filter((path): path is string => Boolean(path));
   if (teamPaths.length !== 2) throw new Error('Unsupported NBA team ID');
-  const seasons = [currentYear + 1, currentYear, currentYear - 1];
-  const pages = await Promise.all(teamPaths.flatMap(path => seasons.map(async season => {
+  // ESPN labels NBA seasons by ending year. In September through December
+  // the upcoming/current season has next calendar year's label.
+  const firstSeason = currentYear + (new Date().getUTCMonth() >= 8 ? 1 : 0);
+  const seasons = [firstSeason, firstSeason - 1, firstSeason - 2];
+  async function loadSchedule(path: string, season: number) {
     const endpoint = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/' + path + '/schedule?season=' + season;
-    const response = await fetch(endpoint, { signal: AbortSignal.timeout(12000), headers: { Accept: 'application/json' } });
-    if (!response.ok) throw new Error('ESPN NBA team schedule HTTP ' + response.status);
+    const get = () => fetch(endpoint, { signal: AbortSignal.timeout(8000), headers: { Accept: 'application/json' } });
+    let response = await get();
+    // One bounded retry for transient origin/gateway failures; no retry for 4xx.
+    if ([500, 502, 503, 504, 520, 521, 522, 523, 524].includes(response.status)) {
+      await response.body?.cancel();
+      await new Promise(resolve => setTimeout(resolve, 250));
+      response = await get();
+    }
+    if (!response.ok) throw new Error('ESPN NBA team schedule HTTP ' + response.status + ' (' + path + ', season ' + season + ')');
     const payload = await response.json() as { events?: EspnEvent[] };
     if (!Array.isArray(payload.events)) throw new Error('ESPN NBA schedule response missing events');
     return payload;
-  })));
+  }
   const ids = new Map<string, number>();
   NBA_ABBREVIATIONS.forEach((abbr, i) => ids.set(abbr, i + 1));
   // Normalize ESPN abbreviations to the app's stable NBA team IDs.
   ids.set('GSW', 10); ids.set('NOP', 19); ids.set('NYK', 20); ids.set('OKC', 21);
   ids.set('SAS', 27); ids.set('UTA', 29); ids.set('WAS', 30);
   const games = new Map<string, Game>();
-  for (const page of pages) for (const event of page.events || []) {
-    const completed = event.status?.type?.completed ?? event.competitions?.[0]?.status?.type?.completed;
-    if (!event.id || !event.date || !completed) continue;
-    const competitors = event.competitions?.[0]?.competitors || [];
-    const home = competitors.find(c => c.homeAway === 'home'), away = competitors.find(c => c.homeAway === 'away');
-    if (!home || !away) continue;
-    const homeByAbbreviation = ids.get(home.team?.abbreviation || '');
-    const awayByAbbreviation = ids.get(away.team?.abbreviation || '');
-    const homeById = Number(home.team?.id);
-    const awayById = Number(away.team?.id);
-    const homeId = homeByAbbreviation || (Number.isInteger(homeById) && homeById >= 1 && homeById <= 30 ? homeById : undefined);
-    const awayId = awayByAbbreviation || (Number.isInteger(awayById) && awayById >= 1 && awayById <= 30 ? awayById : undefined);
-    const hs = scoreValue(home.score), as = scoreValue(away.score);
-    if (!homeId || !awayId || !Number.isFinite(hs) || !Number.isFinite(as)) continue;
-    if (homeId !== left && awayId !== left && homeId !== right && awayId !== right) continue;
-    games.set(event.id, { id: Number(event.id), date: event.date.slice(0, 10), status: 'Final', home_team: { id: homeId, full_name: '' }, visitor_team: { id: awayId, full_name: '' }, home_team_score: hs, visitor_team_score: as });
+  for (const season of seasons) {
+    const pages = await Promise.all(teamPaths.map(path => loadSchedule(path, season)));
+    for (const page of pages) for (const event of page.events || []) {
+      const completed = event.status?.type?.completed ?? event.competitions?.[0]?.status?.type?.completed;
+      if (!event.id || !event.date || !completed) continue;
+      const competitors = event.competitions?.[0]?.competitors || [];
+      const home = competitors.find(c => c.homeAway === 'home'), away = competitors.find(c => c.homeAway === 'away');
+      if (!home || !away) continue;
+      const homeByAbbreviation = ids.get(home.team?.abbreviation || '');
+      const awayByAbbreviation = ids.get(away.team?.abbreviation || '');
+      const homeById = Number(home.team?.id);
+      const awayById = Number(away.team?.id);
+      const homeId = homeByAbbreviation || (Number.isInteger(homeById) && homeById >= 1 && homeById <= 30 ? homeById : undefined);
+      const awayId = awayByAbbreviation || (Number.isInteger(awayById) && awayById >= 1 && awayById <= 30 ? awayById : undefined);
+      const hs = scoreValue(home.score), as = scoreValue(away.score);
+      if (!homeId || !awayId || !Number.isFinite(hs) || !Number.isFinite(as)) continue;
+      if (homeId !== left && awayId !== left && homeId !== right && awayId !== right) continue;
+      games.set(event.id, { id: Number(event.id), date: event.date.slice(0, 10), status: 'Final', home_team: { id: homeId, full_name: '' }, visitor_team: { id: awayId, full_name: '' }, home_team_score: hs, visitor_team_score: as });
+    }
+    const collected = [...games.values()];
+    if (summarize(collected, left, sample).games >= sample && summarize(collected, right, sample).games >= sample) break;
   }
   const all = [...games.values()];
   const a = summarize(all, left, sample), b = summarize(all, right, sample);
