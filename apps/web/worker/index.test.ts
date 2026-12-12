@@ -1023,3 +1023,47 @@ test('UFCStats snapshot MCP uses exact provider ID, exclusive cutoff and owner-o
  stored={captured_at:at,snapshot_sha256:hash,payload:'x'.repeat(61441)};assert.equal((await call()).error,true);
  stored=null;assert.equal((await call()).value.error,'No UFCStats snapshot before cutoff');
 });
+
+
+test('UFCStats bound schema bootstrap is owner-only, idempotent, and leaves existing data alone',async()=>{
+ const {DatabaseSync}=await import('node:sqlite');
+ const {readFileSync}=await import('node:fs');
+ const {UFCSTATS_SCHEMA_SQL}=await import('../../sports-mcp-core/ufcstats-service.ts');
+ const migration=readFileSync(new URL('../migrations/0003_ufcstats_snapshots.sql',import.meta.url),'utf8');
+ assert.equal(UFCSTATS_SCHEMA_SQL,migration.slice(migration.indexOf('CREATE TABLE')).trim());
+ const sqlite=new DatabaseSync(':memory:');
+ sqlite.exec('CREATE TABLE sentinel (id INTEGER PRIMARY KEY); INSERT INTO sentinel VALUES (1);');
+ let reads=0,writes=0;
+ const DB:any={prepare(sql:string){
+   return {first:async()=>{reads++;return sqlite.prepare(sql).get()??null;},
+     run:async()=>{writes++;return {meta:{changes:Number(sqlite.prepare(sql).run().changes)}};}};
+ }};
+ const env={DB};
+ const req=(method:string,params:Record<string,unknown>)=>new Request('https://example.test/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+ const init=()=>req('initialize',{protocolVersion:'2025-11-25'});
+ const health=async(e:any=env)=>{
+   const r=await handleMcp(req('tools/call',{name:'get_health',arguments:{}}),fetch,e,true);
+   return JSON.parse((await r.json() as any).result.content[0].text).ufcstats;
+ };
+ try{
+   assert.equal((await handleMcp(init(),fetch,env,false)).status,401);
+   assert.equal(reads,0);assert.equal(writes,0);
+   assert.deepEqual(await health(),{schema:'missing',accessEnabled:false,live:false});
+   assert.equal(writes,0);
+   const invalid=await handleMcp(req('initialize',{}),fetch,env,true);
+   assert.equal((await invalid.json() as any).error.code,-32602);assert.equal(writes,0);
+   const result=await handleMcp(init(),fetch,env,true);
+   assert.equal((await result.json() as any).result.protocolVersion,'2025-11-25');
+   assert.equal(writes,1);
+   assert.deepEqual(await health(),{schema:'ready',accessEnabled:false,live:false});
+   await handleMcp(init(),fetch,env,true);assert.equal(writes,1);
+   assert.equal(sqlite.prepare('SELECT id FROM sentinel').get()?.id,1);
+   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM ufcstats_snapshots').get()?.n,0);
+   sqlite.exec('DROP TABLE ufcstats_snapshots; CREATE TABLE ufcstats_snapshots (unexpected TEXT);');
+   await handleMcp(init(),fetch,env,true);assert.equal(writes,1);
+   assert.equal((await health()).schema,'mismatch');
+   const broken={DB:{prepare(){throw Error('D1 unavailable');}}};
+   assert.equal((await handleMcp(init(),fetch,broken,true)).status,200);
+   assert.equal((await health(broken)).schema,'unavailable');
+ }finally{sqlite.close();}
+});
