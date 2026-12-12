@@ -4,6 +4,8 @@ on:
     paths:
       - 'scripts/ufcstats_html_import.py'
       - 'scripts/test_ufcstats_html_import.py'
+      - 'scripts/ufcstats_harvest.py'
+      - 'scripts/test_ufcstats_harvest.py'
       - '.github/workflows/ufcstats-html-import.yml'
   workflow_dispatch:
 permissions:
@@ -16,4 +18,4 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m unittest scripts.test_ufcstats_html_import -v
+      - run: python -m unittest scripts.test_ufcstats_html_import scripts.test_ufcstats_harvest -v
