@@ -79,7 +79,14 @@ export async function readEspn(name: string, args: Record<string, unknown>, fetc
       url = base + '/scoreboard?dates=' + args.date + '&limit=100'; break;
     case 'get_game_stats':
       if (!numericId(args.eventId)) return fail('Invalid event ID');
-      url = base + '/summary?event=' + args.eventId; break;
+      if (args.league === 'ufc') {
+        if (!validDate(args.date)) return fail('UFC card/fight lookup requires a valid league-local YYYYMMDD date from get_scoreboard');
+        url = base + '/scoreboard?dates=' + args.date + '&limit=100';
+      } else {
+        if (args.date !== undefined) return fail('Date is supported for UFC game stats only');
+        url = base + '/summary?event=' + args.eventId;
+      }
+      break;
     case 'get_team_stats':
       if (!numericId(args.teamId)) return fail('Invalid team ID');
       url = base + '/teams/' + args.teamId; break;
@@ -94,6 +101,31 @@ export async function readEspn(name: string, args: Record<string, unknown>, fetc
     const data = await fetchEspnJson(url, fetcher, 'gateway');
     if ((name === 'get_scoreboard' || name === 'get_schedule') && !Array.isArray(data.events))
       return providerFail('ESPN scoreboard schema missing events');
+    if (name === 'get_game_stats' && args.league === 'ufc') {
+      // ESPN MMA scoreboards nest bouts in card.competitions. Card IDs and
+      // competition IDs are different; do not call the team-sport summary
+      // endpoint or follow untrusted provider $ref URLs.
+      if (!Array.isArray(data.events)) return providerFail('ESPN UFC scoreboard schema missing events');
+      const matches: { card: Record<string, unknown>; bout?: Record<string, unknown> }[] = [];
+      for (const card of data.events) {
+        if (!isObject(card) || !numericId(card.id) || !Array.isArray(card.competitions))
+          return providerFail('Unexpected ESPN UFC card schema');
+        if (card.id === args.eventId) matches.push({ card });
+        for (const bout of card.competitions) {
+          if (!isObject(bout) || !numericId(bout.id)) return providerFail('Unexpected ESPN UFC bout schema');
+          if (bout.id === args.eventId) matches.push({ card, bout });
+        }
+      }
+      if (matches.length !== 1) return providerFail(matches.length
+        ? 'Ambiguous ESPN UFC card/fight ID'
+        : 'ESPN UFC card/fight ID not found in dated scoreboard; coverage may be incomplete');
+      const { card, bout } = matches[0];
+      return { ok: true, value: {
+        source: url, fetchedAt,
+        coverage: 'ESPN dated scoreboard only; fighter records, status and bout metadata as reported. Not a detailed fight-statistics, weigh-in or historical fighter feed. Completeness not guaranteed.',
+        data: { matchedIdType: bout ? 'bout' : 'card', events: [bout ? { ...card, competitions: [bout] } : card] }
+      } };
+    }
     return { ok: true, value: { source: url, fetchedAt, coverage: 'Provider-reported; completeness not guaranteed. Empty events do not prove no matches.', data } };
   } catch (error) {
     if (error instanceof EspnResponseError)
