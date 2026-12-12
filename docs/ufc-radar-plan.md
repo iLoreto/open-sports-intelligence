@@ -28,3 +28,22 @@ Pre-implementation live evidence from the existing installed MCP: 20260307 retur
 
 ## Phase 2b — pending source validation
 ESPN athlete detail, stats and gamelog endpoint variants could not be verified directly in the current research runtime; do not enable speculative URLs. Evaluate official UFCStats historical fight/round data and physical profiles, official UFC weigh-ins, and ESPN athlete resources using known IDs and permitted access under #123. Establish approved source contract, stable cross-provider identity mapping, explicit metric definitions and as-of snapshot semantics before enabling ingestion. No automated scraping, new provider, entitlement change, or validated probabilities introduced here.
+
+
+### Phase 2b — provider discovery gate (2026-12-12)
+PR #185 merged and four reported CI workflows passed; installed ChatGPT tool discovery still does not advertise get_ufc_fighter_history at this check. Production acceptance remains pending; no independent GitHub review record was found.
+
+Existing ESPN athlete route candidates (Charles Oliveira athlete ID 2504169) are tested by scripts/ufc-espn-discovery.mjs in GitHub Actions on relevant PRs or manual ESPN checks, not scheduled discovery. Run locally with Node 24:
+- node --test scripts/ufc-espn-discovery.test.mjs
+- node scripts/ufc-espn-discovery.mjs
+
+The diagnostic uses fixed endpoints, bounded sequential requests, 12s timeout, 512 KiB cap, no redirects, no credentials or $ref traversal. Logs HTTP status, JSON shape, identity and timestamp only. A candidate-json result is not evidence of meaningful stats/history or licensing; review the exact schema, verify a second athlete, compare official results and add fixtures before implementing any production adapter. Existing ESPN smoke checks remain required and unchanged. Direct access from the current assistant runtime failed DNS and the three common athlete URLs were inaccessible via web research; neither is an upstream HTTP 404.
+
+Source evaluation:
+- UFC official athlete page: https://www.ufc.com/athlete/charles-oliveira — manually viewable stats and records; https://www.ufc.com/terms restricts automated collection on the site. Do not scrape or assume UFCStats redistribution rights; resolve #123 first.
+- UFCStats: https://ufcstats.com/ — desired fight/round-level source, programmatic access and redistribution permission not established.
+- UFCalendar: https://api.ufcalendar.com/docs — documented fighter/history and career stats; candidate third-party provider only, verify licensing, key/quota and costs before use.
+- PropTechUSA: https://ufc.proptechusa.ai/docs — documented fighter/bout stats and cross-provider identifiers; candidate only, verify license, plan and coverage. No purchase or credentials authorized.
+- Cito: https://www.citoapi.com/ufc-stats-api/ — documented round/strike/takedown data; candidate only, verify access, rights and pricing.
+
+Phase 2b acceptance requires confirmed full names and identities, physical units, dated completed opponent history, finish method/round, round strike and grappling counts and denominators, coverage and observedAt/fetchedAt. No market input, historical leakage, inferred missing data or new production provider in the discovery PR.
