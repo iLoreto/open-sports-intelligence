@@ -172,6 +172,7 @@ jobs:
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'iLoreto/open-sports-intelligence' && github.ref == 'refs/heads/main' && github.actor == 'iLoreto' && github.triggering_actor == 'iLoreto'
     needs: parser
+    environment: moneypuck-private
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
@@ -200,7 +201,7 @@ jobs:
           ids = [os.environ["UFC_FIGHTER_ID"], os.environ["UFC_SECOND_FIGHTER_ID"]]
           assert re.fullmatch(r"[0-9a-f]{16}", ids[0]), "A valid fighter ID is required"
           assert not ids[1] or (re.fullmatch(r"[0-9a-f]{16}", ids[1]) and ids[1] != ids[0]), "Invalid second fighter ID"
-          assert all(os.environ[k].strip() for k in ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN")), "Existing repository-scoped Cloudflare credentials unavailable; use authorized local Wrangler instead"
+          assert all(os.environ[k].strip() for k in ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN")), "Existing moneypuck-private environment credentials unavailable; check environment access"
           config = json.loads(Path("apps/web/wrangler.jsonc").read_text())
           assert config["name"] == "open-sports-intelligence"
           assert config["d1_databases"] == [{"binding":"DB","database_name":"open-sports-radar","database_id":"867ffc71-bf0b-4259-a0ca-19fb55b0872f"}], "Unexpected database binding"
