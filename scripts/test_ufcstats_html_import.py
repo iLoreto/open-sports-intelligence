@@ -102,6 +102,15 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(m["submissionAttemptsPer15Minutes"]["missingReason"], "not_reported")
         self.assertIsNone(m["significantStrikeDefense"]["value"])
 
+    def test_live_strike_defense_label_punctuation(self):
+        for label in ("Str. Def:", "Str. Def.:"):
+            html = FIGHTER_HTML.replace("</ul>", '<li class="b-list__box-list-item"><i class="b-list__box-item-title">' + label + '</i> 54%</li></ul>')
+            d = extract(html.encode(), FIGHTER, CAPTURE)
+            self.assertEqual(d["normalizedMetrics"]["significantStrikeDefense"]["value"], 54.0)
+        html = FIGHTER_HTML.replace("</ul>", '<li class="b-list__box-list-item"><i class="b-list__box-item-title">Str. Def:</i> 54%</li><li class="b-list__box-list-item"><i class="b-list__box-item-title">Str. Def.:</i> 55%</li></ul>')
+        with self.assertRaisesRegex(ValueError, "Conflicting profile metric"):
+            extract(html.encode(), FIGHTER, CAPTURE)
+
     def test_normalized_paired_metrics_unclassified_not_total(self):
         d = extract(FIGHT_HTML.encode(), FIGHT, CAPTURE)
         r = d["normalizedStatistics"]["rows"][0]
