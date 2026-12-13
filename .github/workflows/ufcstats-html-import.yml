@@ -93,9 +93,11 @@ jobs:
                           if cells and all(c.tag == "th" for c in cells):
                               print("Fight header structure:", [(c.text(), c.attrs.get("colspan")) for c in cells])
                   rows = fight["normalizedStatistics"]["rows"]
+                  print("Normalized fight row count:", len(rows), flush=True)
+                  print("Normalized row scopes:", [(r["scope"], r["round"]) for r in rows], flush=True)
+                  print("Rejected fight rows:", fight["normalizedStatistics"]["rejectedRows"], flush=True)
                   assert rows, "No normalized fight rows"
-                  print("Normalized fight row count:", len(rows))
-                  print("Normalized row scopes:", [r["scope"] for r in rows])
+                  assert any(r["scope"] == "round" for r in rows), "No explicitly identified round statistics"
                   snapshots.append(fight)
                   break
               assert len(snapshots) == 2, "No completed fight with statistics"
