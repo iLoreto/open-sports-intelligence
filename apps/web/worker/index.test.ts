@@ -1067,3 +1067,35 @@ test('UFCStats bound schema bootstrap is owner-only, idempotent, and leaves exis
    assert.equal((await health(broken)).schema,'unavailable');
  }finally{sqlite.close();}
 });
+
+
+test('UFCStats exact-name lookup fetches missing profile, stores it and serves cache without ESPN',async()=>{
+ const {DatabaseSync}=await import('node:sqlite');
+ const {UFCSTATS_SCHEMA_SQL}=await import('../../sports-mcp-core/ufcstats-service.ts');
+ const {getUfcStatsFighter}=await import('../../sports-mcp-core/ufcstats-auto.ts');
+ const sqlite=new DatabaseSync(':memory:');sqlite.exec(UFCSTATS_SCHEMA_SQL);
+ const DB:any={prepare(sql:string){return {first:async()=>sqlite.prepare(sql).get()??null,bind(...args:any[]){return {first:async()=>sqlite.prepare(sql).get(...args)??null,run:async()=>({meta:{changes:Number(sqlite.prepare(sql).run(...args).changes)}})};}};}};
+ const id='a'.repeat(16),calls:string[]=[],waits:number[]=[];
+ const make=(text:string,href?:string)=>({text,attributes:href?[{name:'href',value:href}]:[]});
+ const env={DB,UFCSTATS_SNAPSHOT_ACCESS:'enabled',UFCSTATS_BROWSER:{async quickAction(action:string,opts:any){
+  assert.equal(action,'scrape');const u=new URL(opts.url);assert.equal(u.hostname,'ufcstats.com');calls.push(u.pathname);
+  const selectors=opts.elements.map((e:any)=>e.selector);
+  const values=u.pathname.endsWith('/search')?[[make('Synthetic','/fighter-details/'+id)],[make('Fighter','/fighter-details/'+id)]]:[[make('Synthetic Fighter')],[make('Record: 10-1-0')],['Height: 5 ft','SLpM: 5.5','SApM: 2.1','Str. Acc.: 50%','Str. Def: 60%','TD Avg.: 1.2','TD Acc.: 30%','TD Def.: 80%','Sub. Avg.: 0'].map(x=>make(x))];
+  return Response.json({success:true,result:selectors.map((selector:string,i:number)=>({selector,results:values[i]}))});
+ }}};
+ try{
+ const a=await getUfcStatsFighter({fullName:'Synthetic Fighter'},env,async ms=>{waits.push(ms);});
+ assert.equal(a.ok,true,JSON.stringify(a));assert.deepEqual(calls,['/statistics/fighters/search','/fighter-details/'+id]);assert.deepEqual(waits,[11000]);
+ assert.equal((a.value as any).cache,'miss');assert.equal((a.value as any).data.normalizedMetrics.significantStrikeDefense.value,60);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM ufcstats_snapshots').get()?.n,1);
+ const b=await getUfcStatsFighter({fullName:'Synthetic Fighter'},env);assert.equal(b.ok,true);assert.equal((b.value as any).cache,'hit');assert.equal(calls.length,2);
+ const req=new Request('https://example.test/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'get_ufcstats_fighter',arguments:{fullName:'Synthetic Fighter'}}})});
+ assert.equal((await handleMcp(req.clone(),fetch,env,false)).status,401);
+ const rpc=await handleMcp(req,async()=>{throw Error('ESPN must not be called');},env,true);
+ assert.equal((await rpc.json() as any).result.isError,false);assert.equal(calls.length,2);
+ const denied={...env,UFCSTATS_BROWSER:{quickAction:async()=>new Response('denied',{status:403})}};
+ const failure=await getUfcStatsFighter({fullName:'Other Fighter'},denied,async()=>{throw Error('no retry');});
+ assert.equal(failure.ok,false);assert.match((failure.value as any).error,/403/);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM ufcstats_snapshots').get()?.n,1);
+ }finally{sqlite.close();}
+});
