@@ -171,7 +171,13 @@ def metric(display, unit):
 def profile_metrics(labels):
     result = {}
     for label, (key, unit) in PROFILE_METRICS.items():
-        result[key] = metric(labels.get(label, ""), unit)
+        # UFCStats currently renders "Str. Def:" (without the final period).
+        # Accept only the explicit punctuation variant, and reject conflicts.
+        aliases = (label, "Str. Def") if label == "Str. Def." else (label,)
+        displays = {labels[a] for a in aliases if a in labels}
+        if len(displays) > 1:
+            raise ValueError("Conflicting profile metric: " + label)
+        result[key] = metric(next(iter(displays), ""), unit)
     return result
 
 
