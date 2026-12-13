@@ -61,7 +61,13 @@ async function espnComparison(left: number, right: number, sample: number) {
   ids.set('SAS', 27); ids.set('UTA', 29); ids.set('WAS', 30);
   const games = new Map<string, Game>();
   for (const season of seasons) {
-    const pages = await Promise.all(teamPaths.map(path => loadSchedule(path, season)));
+    // Drain both requests (including bounded retries) before returning a
+    // failure. Promise.all rejects early and leaves the sibling retry running.
+    const settled = await Promise.allSettled(teamPaths.map(path => loadSchedule(path, season)));
+    const pages = settled.map(page => {
+      if (page.status === 'rejected') throw page.reason;
+      return page.value;
+    });
     for (const page of pages) for (const event of page.events || []) {
       const completed = event.status?.type?.completed ?? event.competitions?.[0]?.status?.type?.completed;
       if (!event.id || !event.date || !completed) continue;
