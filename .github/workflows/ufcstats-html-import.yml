@@ -18,11 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       fighter_id:
-        description: 'Optional real UFCStats fighter ID for authorized live smoke test'
-        required: false
-        type: string
-      permission_reference:
-        description: 'Actual source authorization reference (required for live smoke test)'
+        description: 'Canonical UFCStats fighter ID'
         required: false
         type: string
       second_fighter_id:
@@ -30,7 +26,7 @@ on:
         required: false
         type: string
       publish:
-        description: 'Publish authorized snapshots to existing production D1 and verify readback'
+        description: 'Publish validated snapshots to existing production D1 and verify readback'
         required: false
         type: boolean
         default: false
@@ -168,12 +164,11 @@ jobs:
               assert db.execute("SELECT count(*) FROM ufcstats_snapshots").fetchone()[0] == 2
           print("PASS: both UFC 335 profiles passed temporary storage validation")
           PY
-      - name: Authorized live UFCStats smoke test (no remote writes)
+      - name: Live UFCStats smoke test (no remote writes)
         if: github.event_name == 'workflow_dispatch' && inputs.fighter_id != '' && !inputs.publish
         env:
           UFC_FIGHTER_ID: ${{ inputs.fighter_id }}
-          UFC_PERMISSION_REFERENCE: ${{ inputs.permission_reference }}
-        run: python -m scripts.ufcstats_harvest --fighter-id "$UFC_FIGHTER_ID" --permission-reference "$UFC_PERMISSION_REFERENCE" --output "$RUNNER_TEMP/ufcstats-smoke.sql"
+        run: python -m scripts.ufcstats_harvest --fighter-id "$UFC_FIGHTER_ID" --output "$RUNNER_TEMP/ufcstats-smoke.sql"
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'iLoreto/open-sports-intelligence' && github.ref == 'refs/heads/main' && github.actor == 'iLoreto' && github.triggering_actor == 'iLoreto'
     needs: parser
@@ -196,7 +191,6 @@ jobs:
         env:
           UFC_FIGHTER_ID: ${{ inputs.fighter_id }}
           UFC_SECOND_FIGHTER_ID: ${{ inputs.second_fighter_id }}
-          UFC_PERMISSION_REFERENCE: ${{ inputs.permission_reference }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
@@ -206,7 +200,6 @@ jobs:
           ids = [os.environ["UFC_FIGHTER_ID"], os.environ["UFC_SECOND_FIGHTER_ID"]]
           assert re.fullmatch(r"[0-9a-f]{16}", ids[0]), "A valid fighter ID is required"
           assert not ids[1] or (re.fullmatch(r"[0-9a-f]{16}", ids[1]) and ids[1] != ids[0]), "Invalid second fighter ID"
-          assert os.environ["UFC_PERMISSION_REFERENCE"].strip(), "Actual source authorization reference required"
           assert all(os.environ[k].strip() for k in ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN")), "Existing repository-scoped Cloudflare credentials unavailable; use authorized local Wrangler instead"
           config = json.loads(Path("apps/web/wrangler.jsonc").read_text())
           assert config["name"] == "open-sports-intelligence"
@@ -215,25 +208,24 @@ jobs:
       - run: python -m pip install playwright==1.51.0
       - run: python -m playwright install --with-deps chromium
       - run: npm ci --prefix apps/web
-      - name: Acquire and validate authorized UFCStats data before any remote write
+      - name: Acquire and validate UFCStats data before any remote write
         env:
           UFC_FIGHTER_ID: ${{ inputs.fighter_id }}
           UFC_SECOND_FIGHTER_ID: ${{ inputs.second_fighter_id }}
-          UFC_PERMISSION_REFERENCE: ${{ inputs.permission_reference }}
         run: |
           python - <<'PY'
           import os
           from pathlib import Path
           from scripts.ufcstats_harvest import harvest, validated_sql
           ids = [os.environ["UFC_FIGHTER_ID"], os.environ["UFC_SECOND_FIGHTER_ID"]]
-          snapshots = harvest([("fighter", i) for i in ids if i], os.environ["UFC_PERMISSION_REFERENCE"])
+          snapshots = harvest([("fighter", i) for i in ids if i])
           assert len(snapshots) == sum(bool(i) for i in ids)
           for snapshot in snapshots:
               assert all(m["value"] is not None for m in snapshot["normalizedMetrics"].values()), "Incomplete career metrics"
           path = Path(os.environ["RUNNER_TEMP"]) / "ufcstats-production.sql"
           with path.open("x", encoding="utf-8") as out:
               out.write(validated_sql(snapshots))
-          print("Validated authorized fighter snapshots:", len(snapshots))
+          print("Validated fighter snapshots:", len(snapshots))
           PY
       - name: Publish validated snapshots and verify exact production readback
         env:

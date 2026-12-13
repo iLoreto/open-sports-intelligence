@@ -18,7 +18,7 @@ class HarvestTests(unittest.TestCase):
             calls.append((kind, provider_id))
             return pages[(kind, provider_id)].encode(), CAPTURE
         snapshots = harvest([("event", "d"*16), ("fight", "a"*16)],
-                            "synthetic test only", fetch=fetch, pause=lambda _: None)
+                            fetch=fetch, pause=lambda _: None)
         self.assertEqual(len(calls), 4)
         self.assertEqual(len(snapshots), 3)
         with sqlite3.connect(":memory:") as db:
@@ -28,11 +28,16 @@ class HarvestTests(unittest.TestCase):
             for kind, provider_id, payload in rows:
                 self.assertEqual(json.loads(payload)["source"], source_url(kind, provider_id))
 
-    def test_missing_permission_prevents_network(self):
+    def test_empty_seeds_prevent_network(self):
         def fetch(*args):
-            self.fail("Network called without authorization")
-        with self.assertRaisesRegex(ValueError, "authorization"):
-            harvest([("fighter", "b"*16)], "", fetch=fetch)
+            self.fail("Network called without a valid seed")
+        with self.assertRaisesRegex(ValueError, "request count"):
+            harvest([], fetch=fetch)
+
+    def test_public_fighter_without_placeholder_reference(self):
+        snapshots = harvest([("fighter", "b"*16)],
+                            fetch=lambda *_: (FIGHTER_HTML.encode(), CAPTURE))
+        self.assertEqual(snapshots[0]["fullName"], "Alpha One")
 
     def test_failure_stops_before_next_fetch(self):
         calls = []
@@ -41,7 +46,7 @@ class HarvestTests(unittest.TestCase):
             return b"<h1>Checking your browser</h1>", CAPTURE
         with self.assertRaises(ValueError):
             harvest([("fighter", "b"*16), ("fighter", "c"*16)],
-                    "synthetic test only", fetch=fetch, pause=lambda _: None)
+                    fetch=fetch, pause=lambda _: None)
         self.assertEqual(calls, ["b"*16])
 
     def test_reject_untrusted_links(self):
@@ -68,7 +73,7 @@ class HarvestTests(unittest.TestCase):
         with BrowserAcquirer() as browser:
             browser.context.route(source, lambda route: route.fulfill(
                 status=200, content_type="text/html", body=fixture))
-            snapshots = harvest([("fighter", "b"*16)], "synthetic test only",
+            snapshots = harvest([("fighter", "b"*16)], 
                                 fetch=browser, pause=lambda _: None)
             self.assertEqual(snapshots[0]["fullName"], "Alpha One")
             self.assertEqual(snapshots[0]["normalizedMetrics"]["significantStrikesLandedPerMinute"]["value"], 3.25)
