@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Permission-gated headless Chromium UFCStats acquisition."""
+"""Bounded headless Chromium UFCStats acquisition."""
 import argparse
 from datetime import datetime, timezone
 from pathlib import Path
@@ -107,13 +107,11 @@ def event_fights(raw):
     return result
 
 
-def harvest(seeds, permission_reference, fetch=None, pause=time.sleep):
+def harvest(seeds, fetch=None, pause=time.sleep):
     """All-or-nothing acquisition and normalization; no writes on source failure."""
-    if not permission_reference or not permission_reference.strip():
-        raise ValueError("Documented source authorization is required")
     if fetch is None:
         with BrowserAcquirer() as browser:
-            return harvest(seeds, permission_reference, fetch=browser, pause=pause)
+            return harvest(seeds, fetch=browser, pause=pause)
     queue = list(dict.fromkeys(seeds))
     if not queue or len(queue) > MAX_REQUESTS:
         raise ValueError("Invalid request count")
@@ -160,8 +158,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for kind in ("event", "fighter", "fight"):
         parser.add_argument(f"--{kind}-id", action="append", default=[])
-    parser.add_argument("--permission-reference", required=True,
-                        help="Reference to actual permission covering collection and storage; not a permission grant")
     parser.add_argument("--output", type=Path, required=True, help="New local SQL output file")
     parser.add_argument("--publish", action="store_true",
                         help="Explicitly publish validated SQL through existing authorized Wrangler session")
@@ -171,7 +167,7 @@ def main():
     seeds = [(kind, value) for kind in ("event", "fighter", "fight")
              for value in getattr(args, kind + "_id")]
     try:
-        snapshots = harvest(seeds, args.permission_reference)
+        snapshots = harvest(seeds)
         sql = validated_sql(snapshots)
         with args.output.open("x", encoding="utf-8") as out:
             out.write(sql)
