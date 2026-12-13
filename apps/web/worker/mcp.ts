@@ -1,3 +1,4 @@
+import { getUfcStatsFighter, type UFCStatsAutoEnv } from '../../sports-mcp-core/ufcstats-auto.ts';
 import { readUfcStatsSnapshot, initializeUfcStatsSchema, ufcStatsSchemaStatus, type UFCStatsStorage } from '../../sports-mcp-core/ufcstats-service.ts';
 import { tools as moneyPuckTools } from '../../moneypuck-mcp/index.ts';
 // Stateless Streamable HTTP MCP adapter (2025-11-25 and compatible legacy versions).
@@ -16,6 +17,7 @@ const tools = [
   tool('get_game_stats', 'Fetch ESPN event summary and available statistics. For UFC, supply the league-local date and card or fight ID from get_scoreboard; returns scoreboard metadata only, not detailed fight statistics.', { league, eventId: id, date: { ...date, description: 'Required for UFC card/fight lookup; omit for other leagues' } }, ['league', 'eventId']),
   tool('get_ufc_fighter_profile', 'Current ESPN UFC athlete profile using the athlete ID from a scoreboard; returns physical attributes and provider display units when available, not official weigh-ins or historical statistics.', { league: { type: 'string', enum: ['ufc'] }, athleteId: id }, ['league','athleteId']),
   tool('get_ufc_fighter_history', 'Retrieve completed UFC bouts and recent five/ten observed samples for an ESPN athlete ID. Omit dates to discover up to ten recent event dates automatically; or supply 1–10 explicit scoreboard dates. Partial history, no forecasts. Exclusive UTC cutoff midnight YYYYMMDD.', { league: { type: 'string', enum: ['ufc'] }, athleteId: id, dates: { type: 'array', items: date, minItems: 1, maxItems: 10, uniqueItems: true, description: 'Optional explicit scoreboard dates; omit to discover recent UFC event dates' }, cutoff: { ...date, description: 'Exclusive UTC cutoff YYYYMMDD (midnight UTC); cannot be future' } }, ['league','athleteId','cutoff']),
+  {...tool('get_ufcstats_fighter', 'Look up a UFCStats fighter by exact full name; automatically retrieve and privately cache a missing or stale profile through the bound browser. No ESPN fallback. Career metrics only; may fail if source or browser quota unavailable.', {fullName:{type:'string',description:'Exact full fighter name'}}, ['fullName']), annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:true}},
   tool('get_ufcstats_snapshot', 'Read an operator-imported UFCStats fighter or fight capture by canonical 16-hex provider ID and exclusive UTC capture cutoff. Offline snapshot, not live, not complete history. No ESPN fallback.', { kind: { type: 'string', enum: ['fighter','fight'] }, providerId: { type: 'string', pattern: '^[a-f0-9]{16}$' }, cutoff: { type: 'string', description: 'Exclusive UTC timestamp YYYY-MM-DDTHH:mm:ss.sssZ, not future' } }, ['kind','providerId','cutoff']),
   tool('get_injuries', 'Fetch available ESPN league injuries; not a guarantee of complete injury coverage.', { league }, ['league']),
   tool('get_standings', 'Fetch available ESPN league standings.', { league }, ['league']),
@@ -24,7 +26,7 @@ const tools = [
 ];
 // Every MCP request requires a validated OAuth owner grant. MoneyPuck also
 // requires the configured private service binding and explicit enable flag.
-export type MoneyPuckGateway = UFCStatsStorage & {
+export type MoneyPuckGateway = UFCStatsAutoEnv & {
  MONEYPUCK_MCP?: {callTool(name:string,args:Record<string,unknown>):Promise<string>};
  MONEYPUCK_GATEWAY_ACCESS?: string;
 };
@@ -66,6 +68,10 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
   const schema = definition.inputSchema;
   if (Object.keys(args).some(k => !Object.hasOwn(schema.properties, k)) || schema.required.some(k => !Object.hasOwn(args, k)))
     return result({ error: 'Invalid tool arguments' }, true);
+  if (name === 'get_ufcstats_fighter') {
+    const response = await getUfcStatsFighter(args,env);
+    return result(response.value,!response.ok);
+  }
   if (name === 'get_ufcstats_snapshot') {
     const response = await readUfcStatsSnapshot(args, env);
     return result(response.value, !response.ok);
