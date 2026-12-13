@@ -39,11 +39,21 @@ test('ESPN-only NBA comparison returns completed-game statistics without credent
 
 test('ESPN upstream failures produce 502, not fabricated results', async () => {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response('Unavailable', { status: 503 });
+  const calls: string[] = [];
+  globalThis.fetch = async input => {
+    const url = String(input);
+    calls.push(url);
+    // Make the sibling complete later to expose early-rejection races.
+    if (url.includes('/cle/')) await new Promise(resolve => setTimeout(resolve, 25));
+    return new Response('Unavailable', { status: 503 });
+  };
   try {
     const response = await worker.fetch(request('/api/nba/compare?left=2&right=6&sample=5'), { ASSETS: assets });
     assert.equal(response.status, 502);
     assert.match((await response.json() as any).message, /503/);
+    assert.equal(calls.length, 4, 'Both bounded retries must finish before returning');
+    assert.equal(calls.filter(url => url.includes('/bos/')).length, 2);
+    assert.equal(calls.filter(url => url.includes('/cle/')).length, 2);
   } finally { globalThis.fetch = originalFetch; }
 });
 
