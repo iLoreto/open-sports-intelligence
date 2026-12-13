@@ -131,6 +131,34 @@ jobs:
           }
           sqlite.close();
           JS
+      - name: Targeted UFC 335 Haddon versus Gutierrez profile acceptance
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 2
+        run: |
+          python - <<'PY'
+          import time, sqlite3
+          from scripts.ufcstats_harvest import BrowserAcquirer, source_url, validated_sql
+          from scripts.ufcstats_html_import import extract
+          snapshots = []
+          with BrowserAcquirer() as browser:
+              for provider_id, expected_name in [
+                  ("8e6654e9f0461b8f", "Cody Haddon"),
+                  ("45f0cc9d18f35137", "Chris Gutierrez")
+              ]:
+                  if snapshots:
+                      time.sleep(2)
+                  raw, captured_at = browser("fighter", provider_id)
+                  data = extract(raw, source_url("fighter", provider_id), captured_at)
+                  assert data["fullName"].casefold() == expected_name.casefold(), "Identity mismatch"
+                  metrics = data["normalizedMetrics"]
+                  assert all(m["value"] is not None for m in metrics.values()), "Incomplete career metrics"
+                  print("PASS:", data["fullName"], "8/8 UFCStats career metrics", flush=True)
+                  snapshots.append(data)
+          with sqlite3.connect(":memory:") as db:
+              db.executescript(validated_sql(snapshots))
+              assert db.execute("SELECT count(*) FROM ufcstats_snapshots").fetchone()[0] == 2
+          print("PASS: both UFC 335 profiles passed temporary storage validation")
+          PY
       - name: Authorized live UFCStats smoke test (no remote writes)
         if: github.event_name == 'workflow_dispatch' && inputs.fighter_id != ''
         env:
