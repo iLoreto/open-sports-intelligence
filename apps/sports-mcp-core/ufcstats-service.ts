@@ -38,9 +38,9 @@ function metrics(v: unknown, allowed: Record<string,string>, complete = false): 
   }
   return true;
 }
-function validate(p: unknown, kind: string, id: string, at: string, hash: string): p is Record<string,unknown> {
+export function validateUfcStatsSnapshot(p: unknown, kind: string, id: string, at: string, hash: string): p is Record<string,unknown> {
   if (!object(p) || p.type!==kind || p.id!==id || p.capturedAt!==at || p.sha256!==hash ||
-      p.source!=='https://ufcstats.com/'+kind+'-details/'+id || p.normalizationVersion!==VERSION ||
+      p.source!=='https://ufcstats.com/'+kind+'-details/'+id || (p.normalizationVersion!==VERSION && !(kind==='fighter'&&p.normalizationVersion==='ufcstats-browser-v1')) ||
       typeof p.importedAt!=='string' || !Number.isFinite(Date.parse(p.importedAt)) || Date.parse(p.importedAt)<Date.parse(at)) return false;
   const common=['type','id','capturedAt','sha256','source','importedAt','normalizationVersion'];
   if (kind==='fighter') {
@@ -82,10 +82,10 @@ export async function readUfcStatsSnapshot(args: Record<string,unknown>, env: UF
     if (!iso(row.captured_at)||row.captured_at>=cutoff||typeof row.snapshot_sha256!=='string'||!HASH.test(row.snapshot_sha256)||
         typeof row.payload!=='string'||new TextEncoder().encode(row.payload).length>MAX) return fail('Invalid UFCStats stored snapshot');
     const p:unknown=JSON.parse(row.payload);
-    if (!validate(p,kind,providerId,row.captured_at,row.snapshot_sha256)) return fail('Invalid UFCStats stored snapshot');
+    if (!validateUfcStatsSnapshot(p,kind,providerId,row.captured_at,row.snapshot_sha256)) return fail('Invalid UFCStats stored snapshot');
     return {ok:true,value:{provider:'UFCStats',live:false,cutoff,servedAt:new Date(now).toISOString(),
       ageSeconds:Math.floor((now-Date.parse(row.captured_at))/1000),
-      coverage:'Operator-imported capture; not a live feed, verified full career history, or forecast. Capture time is operator supplied. Do not aggregate unclassified rows.',
+      coverage:p.normalizationVersion==='ufcstats-browser-v1'?'Automatically captured UFCStats profile; SHA-256 identifies structured browser evidence, not raw HTML. Not a live feed, full fight history or forecast.':'Operator-imported capture; not a live feed, verified full career history, or forecast. Capture time is operator supplied. Do not aggregate unclassified rows.',
       data:p}};
   } catch {return fail('UFCStats snapshot storage unavailable or invalid response');}
 }
