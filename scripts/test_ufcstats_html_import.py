@@ -141,6 +141,26 @@ class ImportTests(unittest.TestCase):
         self.assertIsNone(a["metrics"]["significantStrikes"]["value"])
         self.assertEqual(a["metrics"]["significantStrikes"]["missingReason"], "invalid_display")
 
+    def test_live_round_separator_and_duplicate_td_headers(self):
+        table = """<table class="b-fight-details__table">
+<tr><th>Fighter</th><th>Sig. str</th><th>Td %</th><th>Td %</th></tr>
+<tr><td><p>Alpha One</p><p>Beta Two</p></td><td><p>10 of 20</p><p>5 of 10</p></td><td><p>1 of 2</p><p>0 of 1</p></td><td><p>50%</p><p>0%</p></td></tr>
+<tr><th colspan="4">Round 1</th></tr>
+<tr><td><p>Alpha One</p><p>Beta Two</p></td><td><p>6 of 12</p><p>3 of 6</p></td><td><p>1 of 1</p><p>0 of 0</p></td><td><p>100%</p><p>---</p></td></tr>
+<tr><th colspan="4">Round 2</th></tr>
+<tr><td><p>Beta Two</p><p>Alpha One</p></td><td><p>2 of 4</p><p>4 of 8</p></td><td><p>0 of 1</p><p>0 of 1</p></td><td><p>0%</p><p>0%</p></td></tr>
+</table>"""
+        d = extract(FIGHT_HTML.replace(TABLE, table).encode(), FIGHT, CAPTURE)
+        rows = d["normalizedStatistics"]["rows"]
+        self.assertEqual(d["normalizedStatistics"]["rejectedRows"], [])
+        self.assertEqual([(r["scope"], r["round"]) for r in rows], [("unclassified", None), ("round", 1), ("round", 2)])
+        self.assertEqual(rows[1]["fighters"][0]["metrics"]["takedowns"]["value"], {"landed": 1, "attempted": 1})
+        self.assertEqual(rows[1]["fighters"][0]["metrics"]["takedownAccuracy"]["value"], 100)
+        self.assertEqual(rows[2]["fighters"][0]["id"], "c"*16)
+        ambiguous = table.replace("<p>50%</p><p>0%</p>", "<p>1 of 2</p><p>0 of 1</p>")
+        result = extract(FIGHT_HTML.replace(TABLE, ambiguous).encode(), FIGHT, CAPTURE)
+        self.assertEqual(len(result["normalizedStatistics"]["rejectedRows"]), 1)
+
     def test_reject_ambiguous_row_instead_of_assigning_to_fighter(self):
         for html in (FIGHT_HTML.replace('<p>Beta Two</p>', '<p>Different Fighter</p>'),
                      FIGHT_HTML.replace('<p>10 of 20</p><p>0 of 0</p>', '<p>10 of 20</p>'),
