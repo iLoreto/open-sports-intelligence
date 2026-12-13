@@ -58,9 +58,10 @@ jobs:
               profile = extract(raw, source_url("fighter", fighter_id), captured_at)
               assert profile["fullName"].casefold() == "charles oliveira", "Fighter identity mismatch"
               valid = sum(m["value"] is not None for m in profile["normalizedMetrics"].values())
-              assert valid == 8, "Incomplete career metrics"
+              print("Profile field labels:", sorted(profile["profileFields"]), flush=True)
+              print("Career metric validation:", {k: m["missingReason"] or "valid" for k, m in profile["normalizedMetrics"].items()}, flush=True)
+              assert valid == 8, f"Incomplete career metrics: {valid}/8"
               print("PASS: original UFCStats fighter identity; 8/8 normalized career metrics")
-              print("Profile field labels:", sorted(profile["profileFields"]))
               history = profile["historyTables"]
               fight_ids = []
               for table in history:
