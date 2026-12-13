@@ -394,14 +394,16 @@ function mcpRequest(method: string, params: Record<string, unknown> = {}, option
   return handleMcp(new Request('https://example.test/mcp', { method: 'POST', headers,
     body: JSON.stringify({ jsonrpc: '2.0', id: options.id, method, params }) }), fetch, {}, true);
 }
-test('MCP negotiates protocol, advertises read-only tools and acknowledges notifications', async () => {
+test('MCP negotiates protocol, advertises accurate tool annotations and acknowledges notifications', async () => {
   const init = await mcpRequest('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
   assert.equal(init.status, 200);
   assert.equal((await init.json() as any).result.protocolVersion, '2025-11-25');
   const listing = await mcpRequest('tools/list');
   const tools = (await listing.json() as any).result.tools;
   assert.ok(tools.some((t: any) => t.name === 'get_scoreboard'));
-  assert.ok(tools.every((t: any) => t.annotations.readOnlyHint && !t.annotations.destructiveHint));
+  assert.ok(tools.some((t: any) => t.name === 'get_ufcstats_fighter'));
+  assert.deepEqual(tools.filter((t: any) => !t.annotations.readOnlyHint).map((t: any) => t.name), ['get_ufcstats_fighter']);
+  assert.ok(tools.every((t: any) => t.annotations.destructiveHint === false));
   assert.equal((await mcpRequest('notifications/initialized', {}, {})).status, 202);
   assert.equal((await handleMcp(request('/mcp'),fetch,{},true)).status,405);
   assert.equal((await worker.fetch(request('/mcp'), { ASSETS: assets })).status,503);
