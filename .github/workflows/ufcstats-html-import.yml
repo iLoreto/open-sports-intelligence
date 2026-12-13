@@ -39,6 +39,126 @@ jobs:
       - run: python -m pip install playwright==1.51.0
       - run: python -m playwright install --with-deps chromium
       - run: python -m unittest scripts.test_ufcstats_html_import scripts.test_ufcstats_harvest -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Live UFCStats parser and temporary SQLite acceptance
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 3
+        run: |
+          python - <<'PY'
+          import json, os, sqlite3, time
+          from pathlib import Path
+          from scripts.ufcstats_harvest import BrowserAcquirer, source_url, validated_sql
+          from scripts.ufcstats_html_import import extract, Tree
+          fighter_id = "07225ba28ae309b6"
+          snapshots = []
+          with BrowserAcquirer() as browser:
+              raw, captured_at = browser("fighter", fighter_id)
+              profile = extract(raw, source_url("fighter", fighter_id), captured_at)
+              assert profile["fullName"].casefold() == "charles oliveira", "Fighter identity mismatch"
+              valid = sum(m["value"] is not None for m in profile["normalizedMetrics"].values())
+              print("Profile field labels:", sorted(profile["profileFields"]), flush=True)
+              print("Career metric validation:", {k: m["missingReason"] or "valid" for k, m in profile["normalizedMetrics"].items()}, flush=True)
+              assert valid == 8, f"Incomplete career metrics: {valid}/8"
+              print("PASS: original UFCStats fighter identity; 8/8 normalized career metrics")
+              history = profile["historyTables"]
+              fight_ids = []
+              for table in history:
+                  for row in table:
+                      if all(c["header"] for c in row["cells"]):
+                          print("History column labels:", [c["values"] for c in row["cells"]])
+                      for link in row["links"]:
+                          if link["type"] == "fight" and link["id"] not in fight_ids:
+                              fight_ids.append(link["id"])
+              assert fight_ids, "No fight history links"
+              print("History fight-link count:", len(fight_ids))
+              snapshots.append(profile)
+              time.sleep(2)
+              # Find one completed fight using the actual profile history, not a guessed ID.
+              for fight_id in fight_ids[:3]:
+                  raw, captured_at = browser("fight", fight_id)
+                  fight = extract(raw, source_url("fight", fight_id), captured_at)
+                  if not fight["statisticsAvailable"]:
+                      time.sleep(2)
+                      continue
+                  assert fighter_id in {f["id"] for f in fight["fighters"]}, "History identity mismatch"
+                  tree = Tree()
+                  tree.feed(raw.decode("utf-8-sig"))
+                  tree.close()
+                  for table in tree.root.walk("table", "b-fight-details__table"):
+                      print("Fight table class:", table.attrs.get("class", ""))
+                      for row in table.walk("tr"):
+                          cells = [c for c in row.children if getattr(c, "tag", None) in ("td", "th")]
+                          if cells and all(c.tag == "th" for c in cells):
+                              print("Fight header structure:", [(c.text(), c.attrs.get("colspan")) for c in cells])
+                  rows = fight["normalizedStatistics"]["rows"]
+                  print("Normalized fight row count:", len(rows), flush=True)
+                  print("Normalized row scopes:", [(r["scope"], r["round"]) for r in rows], flush=True)
+                  print("Rejected fight rows:", fight["normalizedStatistics"]["rejectedRows"], flush=True)
+                  assert rows, "No normalized fight rows"
+                  assert any(r["scope"] == "round" for r in rows), "No explicitly identified round statistics"
+                  snapshots.append(fight)
+                  break
+              assert len(snapshots) == 2, "No completed fight with statistics"
+          # This is ephemeral validation only, not production import.
+          root = Path(os.environ["RUNNER_TEMP"])
+          with sqlite3.connect(root / "ufcstats-proof.sqlite") as db:
+              db.executescript(validated_sql(snapshots))
+              assert db.execute("SELECT count(*) FROM ufcstats_snapshots").fetchone()[0] == 2
+          (root / "ufcstats-proof-ids.json").write_text(json.dumps([{"kind": s["type"], "providerId": s["id"]} for s in snapshots]))
+          print("PASS: real UFCStats profile and fight normalized and inserted into temporary SQLite")
+          PY
+      - name: Verify live-captured snapshots through existing MCP read service
+        if: github.event_name == 'pull_request'
+        run: |
+          node --experimental-strip-types --input-type=module <<'JS'
+          import { DatabaseSync } from 'node:sqlite';
+          import { readFileSync } from 'node:fs';
+          import assert from 'node:assert/strict';
+          import { readUfcStatsSnapshot } from './apps/sports-mcp-core/ufcstats-service.ts';
+          const tmp = process.env.RUNNER_TEMP;
+          const sqlite = new DatabaseSync(tmp + '/ufcstats-proof.sqlite');
+          const ids = JSON.parse(readFileSync(tmp + '/ufcstats-proof-ids.json', 'utf8'));
+          const DB = { prepare(sql) { return { bind(...args) { return { async first() { return sqlite.prepare(sql).get(...args) ?? null; } }; } }; } };
+          const now = Date.now();
+          for (const identity of ids) {
+            const result = await readUfcStatsSnapshot({ ...identity, cutoff: new Date(now).toISOString() }, { DB, UFCSTATS_SNAPSHOT_ACCESS: 'enabled' }, now);
+            assert.equal(result.ok, true, JSON.stringify(result));
+            assert.equal(result.value.provider, 'UFCStats');
+            assert.equal(result.value.data.id, identity.providerId);
+            console.log('PASS: existing MCP read service validated actual UFCStats', identity.kind);
+          }
+          sqlite.close();
+          JS
+      - name: Targeted UFC 335 Haddon versus Gutierrez profile acceptance
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 2
+        run: |
+          python - <<'PY'
+          import time, sqlite3
+          from scripts.ufcstats_harvest import BrowserAcquirer, source_url, validated_sql
+          from scripts.ufcstats_html_import import extract
+          snapshots = []
+          with BrowserAcquirer() as browser:
+              for provider_id, expected_name in [
+                  ("8e6654e9f0461b8f", "Cody Haddon"),
+                  ("45f0cc9d18f35137", "Chris Gutierrez")
+              ]:
+                  if snapshots:
+                      time.sleep(2)
+                  raw, captured_at = browser("fighter", provider_id)
+                  data = extract(raw, source_url("fighter", provider_id), captured_at)
+                  assert data["fullName"].casefold() == expected_name.casefold(), "Identity mismatch"
+                  metrics = data["normalizedMetrics"]
+                  assert all(m["value"] is not None for m in metrics.values()), "Incomplete career metrics"
+                  print("PASS:", data["fullName"], "8/8 UFCStats career metrics", flush=True)
+                  snapshots.append(data)
+          with sqlite3.connect(":memory:") as db:
+              db.executescript(validated_sql(snapshots))
+              assert db.execute("SELECT count(*) FROM ufcstats_snapshots").fetchone()[0] == 2
+          print("PASS: both UFC 335 profiles passed temporary storage validation")
+          PY
       - name: Authorized live UFCStats smoke test (no remote writes)
         if: github.event_name == 'workflow_dispatch' && inputs.fighter_id != ''
         env:

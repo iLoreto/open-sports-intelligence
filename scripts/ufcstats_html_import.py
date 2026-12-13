@@ -109,7 +109,8 @@ def table_rows(table):
             paragraphs = [p.text() for p in cell.walk("p")]
             cells.append({"header": cell.tag == "th",
                           "values": paragraphs or [cell.text()],
-                          "links": links(cell)})
+                          "links": links(cell),
+                          **({"colspan": cell.attrs["colspan"]} if "colspan" in cell.attrs else {})})
         if cells:
             rows.append({"cells": cells, "links": links(row)})
     return rows
@@ -128,7 +129,7 @@ PROFILE_METRICS = {
     "TD Def.": ("takedownDefense", "percent"),
     "Sub. Avg.": ("submissionAttemptsPer15Minutes", "per_15_minutes"),
 }
-PAIRS = {"sig. str.": "significantStrikes", "total str.": "totalStrikes",
+PAIRS = {"sig. str.": "significantStrikes", "sig. str": "significantStrikes", "total str.": "totalStrikes",
          "td": "takedowns", "head": "headSignificantStrikes",
          "body": "bodySignificantStrikes", "leg": "legSignificantStrikes",
          "distance": "distanceSignificantStrikes",
@@ -171,16 +172,23 @@ def metric(display, unit):
 def profile_metrics(labels):
     result = {}
     for label, (key, unit) in PROFILE_METRICS.items():
-        result[key] = metric(labels.get(label, ""), unit)
+        # UFCStats currently renders "Str. Def:" (without the final period).
+        # Accept only the explicit punctuation variant, and reject conflicts.
+        aliases = (label, "Str. Def") if label == "Str. Def." else (label,)
+        displays = {labels[a] for a in aliases if a in labels}
+        if len(displays) > 1:
+            raise ValueError("Conflicting profile metric: " + label)
+        result[key] = metric(next(iter(displays), ""), unit)
     return result
 
 
 def normalized_fight_rows(tables, fighters):
     """Normalize only explicit headers and exact fighter name/order mapping.
 
-    UFCStats has more than one table per bout. Until real layout fixtures
-    establish table contexts, do not sum rows or guess whether a row is a
-    round or an aggregate. Explicit Round cells can identify a round.
+    Real UFCStats tables use full-width Round N separator headers and
+    may display Td % twice. Keep the column schema across round headers
+    and distinguish duplicate TD columns only by unambiguous value units.
+    Unlabeled rows remain unclassified; never guess aggregate scope.
     """
     names = {f["name"]: f["id"] for f in fighters}
     rows, rejected = [], []
@@ -188,11 +196,17 @@ def normalized_fight_rows(tables, fighters):
         return {"rows": [], "rejectedRows": [{"reason": "ambiguous_fighter_names"}]}
     for ti, table in enumerate(tables):
         headers = None
+        section_round = None
         for ri, row in enumerate(table):
             cells = row["cells"]
             if all(c["header"] for c in cells):
+                marker = re.fullmatch(r"round\s+([1-5])", cells[0]["values"][0], re.I) if len(cells) == 1 and len(cells[0]["values"]) == 1 else None
+                if marker and headers and cells[0].get("colspan") == str(len(headers)):
+                    section_round = int(marker[1])
+                    continue
                 headers = [c["values"][0].strip().casefold()
                            if len(c["values"]) == 1 else "" for c in cells]
+                section_round = None
                 continue
             if not headers or len(headers) != len(cells) or headers.count("fighter") != 1:
                 rejected.append({"table": ti, "row": ri, "reason": "unrecognized_headers"})
@@ -202,7 +216,7 @@ def normalized_fight_rows(tables, fighters):
                 rejected.append({"table": ti, "row": ri, "reason": "fighter_identity_mismatch"})
                 continue
             fields = [{}, {}]
-            scope, round_number = "unclassified", None
+            scope, round_number = ("round", section_round) if section_round is not None else ("unclassified", None)
             invalid = False
             for header, cell in zip(headers, cells):
                 if header == "round":
@@ -215,7 +229,19 @@ def normalized_fight_rows(tables, fighters):
                     else:
                         invalid = True
                     continue
-                if header in PAIRS:
+                if header == "td %" and headers.count("td %") == 2 and "td" not in headers:
+                    # Both headers are identical on the live page. Only identify
+                    # a column when its displayed values prove the unit.
+                    values = cell["values"]
+                    units = [u for u in ("landed_attempted", "percent")
+                             if any(metric_value(v, u)[0] is not None for v in values)
+                             and all(metric_value(v, u)[1] in (None, "not_reported") for v in values)]
+                    if len(units) != 1:
+                        invalid = True
+                        continue
+                    unit = units[0]
+                    key = "takedowns" if unit == "landed_attempted" else "takedownAccuracy"
+                elif header in PAIRS:
                     key, unit = PAIRS[header], "landed_attempted"
                 elif header in COUNTS:
                     key, unit = COUNTS[header], "count"
