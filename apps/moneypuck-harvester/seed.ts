@@ -1,4 +1,4 @@
-import { harvest, harvestIfDue, attemptKey } from './index.ts';
+import { harvest, harvestIfDue, attemptKey, checkpointKey, phases, type HarvestCheckpoint } from './index.ts';
 import { readManifest, manifestKey, kinds, sourceUrl, seasonFor, parseCsv, projectCsv, metadata, type ReadBucket, type WriteBucket } from '../moneypuck-core/data.ts';
 
 // Only an empty bucket may initiate a seed. The caller must prove that no
@@ -107,13 +107,36 @@ export async function diagnoseHarvest(bucket:ReadBucket,readCronSchedules:()=>Pr
     return {day,state:valid?'present':'invalid',claimedAt:valid?new Date(raw).toISOString():null};
   }));
   const eligibleAt=attemptedAt?new Date(Date.parse(attemptedAt)+86400000).toISOString():null;
+  const checkpointObject=await bucket.get(checkpointKey);
+  let checkpoint:{state:'missing'|'invalid'|'older-attempt'}|HarvestCheckpoint={state:'missing'};
+  if(checkpointObject){
+    const raw=await checkpointObject.text();
+    let value:Partial<HarvestCheckpoint>|undefined;
+    try{const parsed=JSON.parse(raw);if(parsed&&typeof parsed==='object')value=parsed;}catch{}
+    const datasetPhase=value&&['fetch','validate','write-csv','write-json'].includes(String(value.phase));
+    const errorCodes=['provider_http','csv_oversize','timeout','provider_fetch_or_stream','csv_validation','storage_write','harvest_failed'];
+    const valid=value?.version===1&&validTimestamp(value.attemptedAt)&&Date.parse(value.attemptedAt)<=+now&&
+      ['running','failed','published'].includes(String(value.state))&&phases.includes(value.phase as HarvestCheckpoint['phase'])&&
+      (datasetPhase?kinds.includes(value.dataset as typeof kinds[number]):value.dataset===null)&&
+      (value.state==='published'?value.phase==='published':value.phase!=='published')&&
+      (value.state==='failed'?errorCodes.includes(String(value.errorCode)):value.errorCode===undefined)&&
+      (value.errorCode==='provider_http'?Number.isInteger(value.httpStatus)&&Number(value.httpStatus)>=100&&Number(value.httpStatus)<=599:value.httpStatus===undefined);
+    if(!valid)checkpoint={state:'invalid'};
+    else if(!attemptedAt||Date.parse(value!.attemptedAt!)!==Date.parse(attemptedAt))checkpoint={state:'older-attempt'};
+    else{
+      // Never echo arbitrary marker contents, upstream bodies or credentials.
+      const v=value as HarvestCheckpoint;
+      checkpoint={version:1,attemptedAt:v.attemptedAt,state:v.state,phase:v.phase,dataset:v.dataset,
+        ...(v.errorCode?{errorCode:v.errorCode}:{}),...(v.httpStatus!==undefined?{httpStatus:v.httpStatus}:{})};
+    }
+  }
   return {
     checkedAt:now.toISOString(),schedules,snapshot:metadata(m,+now),
     lastAttempt:{state:attemptState,attemptedAt,eligibleAt,
       cooldownActive:eligibleAt===null?null:Date.parse(eligibleAt)>+now,
       publishedProviderSnapshot:attemptedAt===null?null:m.origin!=='offline-import'&&Date.parse(m.harvestedAt)>=Date.parse(attemptedAt)},
-    schedulerClaims,
-    coverage:'Read-only R2 markers and Cloudflare schedule configuration. Claims are not successful invocations; missing claims do not prove cron did not run. A recorded attempt without a published provider snapshot may be incomplete or failed; inspect runtime logs. No provider requests or writes made.'
+    schedulerClaims,checkpoint,
+    coverage:'Read-only R2 markers and Cloudflare schedule configuration. Claims are not successful invocations; missing claims do not prove cron did not run. A matching failed checkpoint identifies the failing stage; a running checkpoint identifies only the last reached stage (including possible abrupt termination). The manifest is authoritative for successful publication. No provider requests or writes made.'
   };
 }
 

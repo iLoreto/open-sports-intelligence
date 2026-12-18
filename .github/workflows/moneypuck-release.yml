@@ -26,6 +26,7 @@ on:
           - redeploy
           - recover
           - mcp-only
+          - harvester-only
           - refresh
         default: verify
       confirmation:
@@ -79,7 +80,7 @@ jobs:
           set -euo pipefail
           case "$OPERATION" in
             verify|diagnose) ;;
-            bootstrap|redeploy|recover|mcp-only|refresh) [[ "$CONFIRMATION" == APPROVE-PRIVATE-MONEYPUCK ]] ;;
+            bootstrap|redeploy|recover|mcp-only|harvester-only|refresh) [[ "$CONFIRMATION" == APPROVE-PRIVATE-MONEYPUCK ]] ;;
             *) exit 1 ;;
           esac
           jq -e '.workers_dev == false and .preview_urls == false and (.routes // [] | length == 0) and .triggers.crons == ["0 12 * * *"] and .r2_buckets == [{"binding":"DATASETS","bucket_name":"moneypuck-data"}]' apps/moneypuck-harvester/wrangler.jsonc >/dev/null
@@ -134,6 +135,18 @@ jobs:
           set -euo pipefail
           jq -e '.name == "moneypuck-mcp" and .main == "entrypoint.mjs" and (.triggers.crons // [] | length == 0)' ../moneypuck-mcp/wrangler.jsonc >/dev/null
           npx --no-install wrangler deploy --config ../moneypuck-mcp/wrangler.jsonc
+      - name: Deploy existing scheduled harvester only (no provider requests or public endpoint)
+        if: inputs.operation == 'harvester-only'
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          jq -e '.name == "moneypuck-harvester" and .main == "index.ts"' ../moneypuck-harvester/wrangler.jsonc >/dev/null
+          node --experimental-strip-types ../moneypuck-harvester/seed.ts --diagnose > /tmp/harvester-preflight.json
+          jq -e '.schedules == ["0 12 * * *"]' /tmp/harvester-preflight.json >/dev/null
+          npx --no-install wrangler deploy --config ../moneypuck-harvester/wrangler.jsonc
       - name: Deploy private Workers (no public endpoint)
         if: inputs.operation == 'bootstrap' || inputs.operation == 'redeploy' || inputs.operation == 'recover'
         working-directory: apps/web
@@ -152,8 +165,17 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsS --max-time 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/moneypuck-harvester/schedules" | jq -e '.success == true and (.result | if type == "array" then . else .schedules end | length == 1 and .[0].cron == "0 12 * * *")' >/dev/null
+      - name: Verify harvester-only configuration and existing snapshot (read-only)
+        if: inputs.operation == 'harvester-only'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          node --experimental-strip-types apps/moneypuck-harvester/seed.ts --diagnose | tee /tmp/moneypuck-diagnostics.json
+          { echo 'Harvester deployed; scheduled provider publication not yet verified.'; echo '```json'; cat /tmp/moneypuck-diagnostics.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Verify actual R2 snapshot and ten analytics queries
-        if: inputs.operation != 'diagnose'
+        if: inputs.operation != 'diagnose' && inputs.operation != 'harvester-only'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

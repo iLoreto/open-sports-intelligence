@@ -396,3 +396,68 @@ test('diagnostics propagate denied reads and reject malformed schedule inventory
  await assert.rejects(adapter.readCronSchedules(),/schedule schema/);
  await assert.rejects(diagnoseHarvest(bucket,async()=>{throw Error('Cron HTTP 403');},now),/403/);
 });
+
+test('harvest checkpoints capture failing provider stage, preserve snapshot and block retry',async()=>{
+ const {checkpointKey}=await import('../moneypuck-harvester/index.ts');
+ const {diagnoseHarvest}=await import('../moneypuck-harvester/seed.ts');
+ const {bucket,data}=memoryBucket();
+ await harvest(bucket,fixtureFetch([]),now,'offline-import');
+ const before=data.get(manifestKey),eligible=new Date(+now+86400000),calls:string[]=[];
+ await assert.rejects(harvestIfDue(bucket,async input=>{
+  calls.push(String(input));return String(input).endsWith('skaters.csv')?new Response('PRIVATE BODY',{status:403}):new Response(csvs.teams);
+ },eligible),/403/);
+ const status=JSON.parse(data.get(checkpointKey)!);
+ assert.deepEqual(status,{version:1,attemptedAt:eligible.toISOString(),state:'failed',phase:'fetch',dataset:'skaters',errorCode:'provider_http',httpStatus:403});
+ assert.equal(data.get(manifestKey),before);
+ assert.equal(await harvestIfDue(bucket,fixtureFetch(calls),new Date(+eligible+1000)),null);
+ assert.equal(calls.length,2);
+ const diagnostic=await diagnoseHarvest(bucket,async()=>['0 12 * * *'],eligible);
+ assert.deepEqual(diagnostic.checkpoint,status);
+ assert.doesNotMatch(JSON.stringify(diagnostic),/PRIVATE BODY/);
+});
+test('harvest records validation, R2 write and publication outcomes without retry',async()=>{
+ const {checkpointKey}=await import('../moneypuck-harvester/index.ts');
+ for(const mode of ['validation','write','publish','success'] as const){
+  const {bucket,data}=memoryBucket();
+  await harvest(bucket,fixtureFetch([]),now,'offline-import');
+  const before=data.get(manifestKey),eligible=new Date(+now+86400000);
+  const target:WriteBucket={get:bucket.get,put:async(key,value)=>{
+   if((mode==='write'&&key.endsWith('/teams.json'))||(mode==='publish'&&key===manifestKey))throw Error('fixture storage error');
+   await bucket.put(key,value);
+  }};
+  const fetcher:typeof fetch=mode==='validation'?async()=>new Response('invalid,header\n1,2'):fixtureFetch([]);
+  if(mode==='success')assert.ok(await harvestIfDue(target,fetcher,eligible));
+  else await assert.rejects(harvestIfDue(target,fetcher,eligible));
+  const status=JSON.parse(data.get(checkpointKey)!);
+  if(mode==='success'){assert.equal(status.state,'published');assert.equal(status.phase,'published');assert.notEqual(data.get(manifestKey),before);}
+  else{
+   assert.equal(status.state,'failed');assert.equal(data.get(manifestKey),before);
+   assert.equal(status.phase,mode==='validation'?'validate':mode==='write'?'write-json':'publish');
+   assert.equal(status.errorCode,mode==='validation'?'csv_validation':'storage_write');
+   assert.equal(status.dataset,mode==='publish'?null:'teams');
+  }
+ }
+});
+test('checkpoint writes are best effort and cannot block valid publication',async t=>{
+ const {checkpointKey}=await import('../moneypuck-harvester/index.ts');
+ const {bucket,data}=memoryBucket();
+ t.mock.method(console,'warn',()=>{});
+ const target:WriteBucket={get:bucket.get,put:async(key,value)=>{if(key===checkpointKey)throw Error('checkpoint unavailable');return bucket.put(key,value);}};
+ assert.ok(await harvestIfDue(target,fixtureFetch([]),now));
+ assert.ok(data.has(manifestKey));assert.ok(data.has(attemptKey));assert.equal(data.has(checkpointKey),false);
+});
+test('diagnostics do not attribute old or malformed checkpoints to latest attempt',async()=>{
+ const {checkpointKey}=await import('../moneypuck-harvester/index.ts');
+ const {diagnoseHarvest}=await import('../moneypuck-harvester/seed.ts');
+ const {bucket,data}=memoryBucket();await harvest(bucket,fixtureFetch([]),now,'offline-import');
+ const eligible=new Date(+now+86400000);
+ data.set(attemptKey,JSON.stringify({attemptedAt:eligible.toISOString()}));
+ const checkpoint={version:1,attemptedAt:now.toISOString(),state:'running',phase:'validate',dataset:'skaters'};
+ data.set(checkpointKey,JSON.stringify(checkpoint));
+ assert.equal((await diagnoseHarvest(bucket,async()=>[],eligible)).checkpoint.state,'older-attempt');
+ data.set(checkpointKey,JSON.stringify({...checkpoint,attemptedAt:eligible.toISOString(),dataset:'unknown'}));
+ assert.equal((await diagnoseHarvest(bucket,async()=>[],eligible)).checkpoint.state,'invalid');
+ data.set(checkpointKey,JSON.stringify({...checkpoint,attemptedAt:eligible.toISOString(),untrusted:'SECRET'}));
+ const result=await diagnoseHarvest(bucket,async()=>[],eligible);
+ assert.equal(result.checkpoint.state,'running');assert.doesNotMatch(JSON.stringify(result),/SECRET/);
+});
