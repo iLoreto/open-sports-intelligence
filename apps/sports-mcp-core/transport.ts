@@ -1,6 +1,6 @@
 // Shared stateless Streamable HTTP transport for read-only sports services.
 // Independent from the web app, market scanner and premium entitlements.
-import { fetchEspnJson, readLimited, validDate } from './espn-service.ts';
+import { fetchEspnJson, readLimited, validDate, EspnResponseError, espnErrorFields } from './espn-service.ts';
 export { validDate } from './espn-service.ts';
 type Property={type:'string'|'integer';description?:string;enum?:string[];pattern?:string;minimum?:number;maximum?:number};
 export type Tool={name:string;description:string;inputSchema:{type:'object';properties:Record<string,Property>;required:string[];additionalProperties:false};annotations:{readOnlyHint:true;destructiveHint:false;idempotentHint:true;openWorldHint:true}};
@@ -69,7 +69,7 @@ export function createMcp(name:string,tools:Tool[],execute:(name:string,args:Arg
    const t=tools.find(x=>x.name===p.name);
    if(!t||(p.arguments!==undefined&&!obj(p.arguments)))return error(msg.id,-32602,'Invalid tool or arguments');
    try{const args=(p.arguments??{}) as Args;validate(t,args);return reply(msg.id,result(await execute(t.name,args,fetcher)));}
-   catch(e){return reply(msg.id,result({error:e instanceof Error?e.message:'Provider unavailable'},true));}
+   catch(e){return reply(msg.id,result({error:e instanceof Error?e.message:'Provider unavailable',...(e instanceof EspnResponseError?espnErrorFields(e):{})},true));}
   }
   return error(msg.id,-32601,'Method not found');
  };

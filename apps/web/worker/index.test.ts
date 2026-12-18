@@ -626,7 +626,12 @@ test('shared service and MCP reject oversized or invalid JSON',async t=>{
   const direct=await readEspn('get_scoreboard',args,fetch);assert.equal(direct.ok,false);
   const r=(await (await mcpRequest('tools/call',{name:'get_scoreboard',arguments:args})).json() as any).result;
   assert.equal(r.isError,true);
-  if(!direct.ok)assert.equal(JSON.parse(r.content[0].text).error,direct.value.error);
+  if(!direct.ok){
+   const detail=JSON.parse(r.content[0].text);
+   assert.equal(detail.error,direct.value.error);
+   assert.equal(detail.errorCode,kind==='oversize'?'oversize':'invalid_json');
+   assert.equal(detail.errorCode,direct.value.errorCode);
+  }
  }
 });
 test('removed monitor APIs use normal not-found handling without provider calls',async t=>{

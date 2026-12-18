@@ -15,6 +15,7 @@ export function validDate(value: unknown): value is string {
   return Number.isFinite(d.valueOf()) && d.toISOString().slice(0, 10) === iso;
 }
 function numericId(value: unknown): value is string { return typeof value === 'string' && /^\d{1,12}$/.test(value); }
+class PayloadLimitError extends Error {}
 export async function readLimited(stream: ReadableStream<Uint8Array> | null, max: number, limitMessage = 'Payload exceeds size limit'): Promise<string> {
   if (!stream) return '';
   const reader = stream.getReader();
@@ -25,7 +26,7 @@ export async function readLimited(stream: ReadableStream<Uint8Array> | null, max
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > max) { await reader.cancel(); throw new Error(limitMessage); }
+      if (size > max) { await reader.cancel().catch(() => {}); throw new PayloadLimitError(limitMessage); }
       text += decoder.decode(value, { stream: true });
     }
     return text + decoder.decode();
@@ -34,12 +35,19 @@ export async function readLimited(stream: ReadableStream<Uint8Array> | null, max
 
 // One low-level provider fetch for the gateway, web, and dedicated sport adapters.
 const allowedHosts = new Set(['site.api.espn.com','site.web.api.espn.com','sports.core.api.espn.com']);
+export type EspnErrorKind = 'http' | 'schema' | 'timeout' | 'network' | 'invalid_json' | 'oversize' | 'missing_body' | 'not_found' | 'ambiguous';
 export class EspnResponseError extends Error {
-  readonly kind: 'http' | 'schema';
-  constructor(kind: 'http' | 'schema', message: string) {
+  readonly kind: EspnErrorKind;
+  readonly status?: number;
+  constructor(kind: EspnErrorKind, message: string, status?: number) {
     super(message);
     this.kind = kind;
+    this.status = status;
   }
+}
+
+export function espnErrorFields(error: EspnResponseError) {
+  return { errorCode: error.kind, ...(error.status === undefined ? {} : { httpStatus: error.status }) };
 }
 
 // Preserve the existing per-caller contracts until #118 defines a common payload policy.
@@ -49,22 +57,39 @@ export async function fetchEspnJson(url: string, fetcher: typeof fetch, profile:
   if (u.protocol !== 'https:' || !allowedHosts.has(u.hostname) || u.port || u.username || u.password)
     throw new Error('Provider not allowed');
   const dedicated = profile === 'dedicated';
-  const response = await fetcher(url, {
-    headers: { Accept: 'application/json' },
-    redirect: dedicated ? 'error' : 'manual',
-    signal: AbortSignal.timeout(12000)
-  });
-  if (!response.ok) throw new EspnResponseError('http', 'ESPN HTTP ' + response.status);
-  if (dedicated && !response.body) throw new Error('Missing response body');
-  const data: unknown = JSON.parse(await readLimited(response.body, dedicated ? 1024 * 1024 : 512 * 1024,
-    dedicated ? 'Payload exceeds limit' : 'Payload exceeds size limit'));
+  const signal = AbortSignal.timeout(12000);
+  const transferError = (error: unknown) => signal.aborted ||
+    (error instanceof Error && error.name === 'TimeoutError')
+    ? new EspnResponseError('timeout', 'ESPN request timed out')
+    : new EspnResponseError('network', 'ESPN network or response stream unavailable');
+  let response: Response;
+  try {
+    response = await fetcher(url, {
+      headers: { Accept: 'application/json' },
+      redirect: dedicated ? 'error' : 'manual',
+      signal
+    });
+  } catch (error) { throw transferError(error); }
+  if (!response.ok) throw new EspnResponseError('http', 'ESPN HTTP ' + response.status, response.status);
+  if (!response.body) throw new EspnResponseError('missing_body', 'Missing response body');
+  let raw: string;
+  try {
+    raw = await readLimited(response.body, dedicated ? 1024 * 1024 : 512 * 1024,
+      dedicated ? 'Payload exceeds limit' : 'Payload exceeds size limit');
+  } catch (error) {
+    if (error instanceof PayloadLimitError) throw new EspnResponseError('oversize', error.message);
+    throw transferError(error);
+  }
+  let data: unknown;
+  try { data = JSON.parse(raw); }
+  catch { throw new EspnResponseError('invalid_json', 'ESPN returned invalid JSON'); }
   if (!isObject(data) || data.error || data.errors) throw new EspnResponseError('schema', 'Unexpected ESPN payload');
   return data;
 }
 
 export type EspnResult =
   | { ok: true; value: { source: string; fetchedAt: string; coverage: string; data: Record<string, unknown> } }
-  | { ok: false; value: { error: string; source?: string; fetchedAt?: string } };
+  | { ok: false; value: { error: string; source?: string; fetchedAt?: string; errorCode?: EspnErrorKind; httpStatus?: number } };
 
 export async function readEspn(name: string, args: Record<string, unknown>, fetcher: typeof fetch = fetch): Promise<EspnResult> {
   const fail = (error: string): EspnResult => ({ ok: false, value: { error } });
@@ -105,7 +130,7 @@ export async function readEspn(name: string, args: Record<string, unknown>, fetc
   }
   // Preserve established MCP bounds and redirect policy across these migrated callers.
   const fetchedAt = new Date().toISOString();
-  const providerFail = (error: string): EspnResult => ({ ok: false, value: { error, source: url, fetchedAt } });
+  const providerFail = (error: string, details: {errorCode?: EspnErrorKind; httpStatus?: number} = {errorCode:'schema'}): EspnResult => ({ ok: false, value: { error, source: url, fetchedAt, ...details } });
   try {
     const data = await fetchEspnJson(url, fetcher, 'gateway');
     if ((name === 'get_scoreboard' || name === 'get_schedule') && !Array.isArray(data.events))
@@ -153,7 +178,7 @@ export async function readEspn(name: string, args: Record<string, unknown>, fetc
       }
       if (matches.length !== 1) return providerFail(matches.length
         ? 'Ambiguous ESPN UFC card/fight ID'
-        : 'ESPN UFC card/fight ID not found in dated scoreboard; coverage may be incomplete');
+        : 'ESPN UFC card/fight ID not found in dated scoreboard; coverage may be incomplete', {errorCode:matches.length?'ambiguous':'not_found'});
       const { card, bout } = matches[0];
       return { ok: true, value: {
         source: url, fetchedAt,
@@ -164,8 +189,8 @@ export async function readEspn(name: string, args: Record<string, unknown>, fetc
     return { ok: true, value: { source: url, fetchedAt, coverage: 'Provider-reported; completeness not guaranteed. Empty events do not prove no matches.', data } };
   } catch (error) {
     if (error instanceof EspnResponseError)
-      return providerFail(error.kind === 'http' ? error.message : 'Unexpected ESPN response');
-    return providerFail('ESPN unavailable, invalid JSON, or response exceeds size limit');
+      return providerFail(error.kind === 'schema' ? 'Unexpected ESPN response' : error.message, espnErrorFields(error));
+    return {ok:false,value:{error:'ESPN service unavailable',source:url,fetchedAt}};
   }
 }
 
@@ -187,15 +212,17 @@ async function readUfcFighterHistory(args: Record<string, unknown>, fetcher: typ
   if (args.dates === undefined) {
     const indexSource='https://site.web.api.espn.com/apis/common/v3/sports/mma/ufc/athletes/'+athleteId;
     const indexFetchedAt=new Date().toISOString();
-    const indexFail=(error:string):EspnResult=>({ok:false,value:{error,source:indexSource,fetchedAt:indexFetchedAt}});
+    const indexFail=(error:string,details:{errorCode?:EspnErrorKind;httpStatus?:number}={}):EspnResult=>({ok:false,value:{error,source:indexSource,fetchedAt:indexFetchedAt,...details}});
     let index:Record<string,unknown>;
     try { index=await fetchEspnJson(indexSource,fetcher,'gateway'); }
     catch(error) {
-      return indexFail(error instanceof EspnResponseError && error.kind==='http'?error.message:'ESPN UFC athlete event index unavailable or invalid; use explicit dates');
+      return error instanceof EspnResponseError
+        ? indexFail(error.message,espnErrorFields(error))
+        : indexFail('ESPN UFC athlete event index unavailable or invalid; use explicit dates');
     }
     if(!isObject(index.athlete)||index.athlete.id!==athleteId||typeof index.athlete.fullName!=='string'||!index.athlete.fullName.trim()||
         !Array.isArray(index.events)||!isObject(index.eventsMap))
-      return indexFail('ESPN UFC athlete event index identity or schema mismatch');
+      return indexFail('ESPN UFC athlete event index identity or schema mismatch',{errorCode:'schema'});
     const map=index.eventsMap;
     const eligible:Candidate[]=[];
     let malformedRows=0,unsupportedRows=0,excludedRows=0;
@@ -226,7 +253,7 @@ async function readUfcFighterHistory(args: Record<string, unknown>, fetcher: typ
     eligible.sort((a,b)=>b.gameDate.localeCompare(a.gameDate)||a.boutId.localeCompare(b.boutId));
     const allDays=[...new Set(eligible.map(x=>x.day))];
     days=allDays.slice(0,10);
-    if(!days.length)return indexFail('No eligible dated UFC events in athlete index; coverage incomplete, use explicit dates');
+    if(!days.length)return indexFail('No eligible dated UFC events in athlete index; coverage incomplete, use explicit dates',{errorCode:'not_found'});
     discovery={source:indexSource,fetchedAt:indexFetchedAt,listedEvents:index.events.length,malformedRows,unsupportedRows,excludedRows,
       eligibleDates:allDays.length,selected:eligible.filter(x=>days.includes(x.day))};
   } else {
@@ -240,7 +267,7 @@ async function readUfcFighterHistory(args: Record<string, unknown>, fetcher: typ
     scheduledRounds: number | null; source: string };
   const history = new Map<string, Bout>();
   const conflicts = new Set<string>();
-  const sources: { date: string; source: string; fetchedAt: string | null; status: string; error?: string }[] = [];
+  const sources: { date: string; source: string; fetchedAt: string | null; status: string; error?: string; errorCode?: EspnErrorKind; httpStatus?: number }[] = [];
   let malformed = 0;
   let excluded = 0;
   // Keep concurrent upstream connections below the Worker connection limit.
@@ -251,7 +278,7 @@ async function readUfcFighterHistory(args: Record<string, unknown>, fetcher: typ
       const day = batch[j], response = responses[j];
       const url = source+'?dates='+day+'&limit=100';
       if (!response.ok) {
-        sources.push({date:day,source:url,fetchedAt:response.value.fetchedAt??null,status:'error',error:response.value.error});
+        sources.push({date:day,source:url,fetchedAt:response.value.fetchedAt??null,status:'error',error:response.value.error,errorCode:response.value.errorCode,httpStatus:response.value.httpStatus});
         continue;
       }
       const events = response.value.data.events as unknown[];
