@@ -28,7 +28,9 @@ const lineMetrics=['season','corsiPercentage','fenwickPercentage','goalsFor','gi
 export function projectCsv(csv:string,kind:Kind):Row[]{
   const records=parseCsv(csv);const header=records.shift()?.map((h,i)=>i===0?h.replace(/^\uFEFF/,''):h);
   if(!header||!records.length)throw Error('Invalid '+kind+' CSV header or empty dataset');
-  const duplicates=[...new Set(header.filter((name,i)=>header.indexOf(name)!==i))];
+  const columnIndex=new Map<string,number>(),duplicateNames=new Set<string>();
+  header.forEach((name,i)=>{if(columnIndex.has(name))duplicateNames.add(name);else columnIndex.set(name,i);});
+  const duplicates=[...duplicateNames];
   const teamColumns=header.flatMap((name,i)=>name==='team'?[i]:[]);
   // The published teams CSV repeats the team header. Accept only that known
   // duplicate, and require identical values in every row before projection.
@@ -36,15 +38,17 @@ export function projectCsv(csv:string,kind:Kind):Row[]{
     throw Error('Unexpected duplicate '+kind+' CSV columns: '+duplicates.join(','));
 
   const required=kind==='teams'?['team','situation','games_played','xGoalsFor','xGoalsAgainst']:kind==='lines'?['team','situation','name','lineId','position','season','games_played','icetime','xGoalsFor','xGoalsAgainst','corsiPercentage','fenwickPercentage']:kind==='goalies'?['team','situation','name','playerId','goals','xGoals']:['team','situation','name','playerId','I_F_xGoals'];
-  if(required.some(k=>!header.includes(k)))throw Error('Missing '+kind+' columns: '+required.filter(k=>!header.includes(k)).join(','));
-  const fields=[...new Set([...identity,...metrics,...(kind==='lines'?lineMetrics:[])])].filter(k=>header.includes(k));
+  if(required.some(k=>!columnIndex.has(k)))throw Error('Missing '+kind+' columns: '+required.filter(k=>!columnIndex.has(k)).join(','));
+  // Resolve column offsets and identity flags once, not for every row.
+  const fields=[...new Set([...identity,...metrics,...(kind==='lines'?lineMetrics:[])])].filter(k=>columnIndex.has(k)).map(key=>({key,index:columnIndex.get(key)!,identity:identity.includes(key)}));
+  const requiredMetrics=required.filter(k=>!identity.includes(k));
   const out=records.map(record=>{
     if(record.length!==header.length)throw Error(kind+' CSV row width mismatch');
     if(teamColumns.length===2&&record[teamColumns[0]]!==record[teamColumns[1]])throw Error('Conflicting duplicate team values');
     const r:Row={};
-    for(const k of fields){const v=record[header.indexOf(k)].trim();if(identity.includes(k))r[k]=v;else{const n=v===''?null:Number(v);if(n!==null&&!Number.isFinite(n))throw Error('Invalid metric '+k);r[k]=n;}}
+    for(const field of fields){const k=field.key,v=record[field.index].trim();if(field.identity)r[k]=v;else{const n=v===''?null:Number(v);if(n!==null&&!Number.isFinite(n))throw Error('Invalid metric '+k);r[k]=n;}}
     if(!r.team||!r.situation||(kind==='lines'?(!r.name||!r.lineId||!['line','pairing'].includes(String(r.position))||r.situation!=='5on5'):kind!=='teams'&&(!r.name||!r.playerId)))throw Error('Missing row identity');
-    for(const k of required.filter(k=>!identity.includes(k)))if(typeof r[k]!=='number')throw Error('Missing metric '+k);
+    for(const k of requiredMetrics)if(typeof r[k]!=='number')throw Error('Missing metric '+k);
     if(kind==='teams'||kind==='lines'){
       const a=Number(r.xGoalsFor),b=Number(r.xGoalsAgainst),seconds=Number(r.iceTime??r.icetime);
       r.xgShare=a+b>0?a/(a+b):null;r.xgf60=seconds>0?a*3600/seconds:null;r.xga60=seconds>0?b*3600/seconds:null;
