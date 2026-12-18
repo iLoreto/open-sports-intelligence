@@ -260,11 +260,22 @@ test('Sports Radar private MoneyPuck gateway lists and routes only authorized re
   return (await (await gateway(request,fetch,e,grant)).json()) as any;
  };
  assert.ok((await invoke('tools/list')).error);
- assert.equal((await invoke('tools/list',{},true,{...env,MONEYPUCK_GATEWAY_ACCESS:'disabled'})).result.tools.length,7);
- assert.equal((await invoke('tools/list',{},true,{...env,MONEYPUCK_MCP:undefined})).result.tools.length,7);
+ const disabled=(await invoke('tools/list',{},true,{...env,MONEYPUCK_GATEWAY_ACCESS:'disabled'})).result.tools;
+ const unbound=(await invoke('tools/list',{},true,{...env,MONEYPUCK_MCP:undefined})).result.tools;
+ const names=(tools:any[])=>tools.map(x=>x.name).sort();
  const all=(await invoke('tools/list',{},true)).result.tools;
- assert.equal(all.length,17);assert.equal(new Set(all.map((x:any)=>x.name)).size,17);
- assert.ok(all.every((x:any)=>x.annotations.readOnlyHint));
+ const privateTools=all.filter((x:any)=>x.name.startsWith('moneypuck_'));
+ const baseTools=all.filter((x:any)=>!x.name.startsWith('moneypuck_'));
+ const {tools:providerTools}=await import('../moneypuck-mcp/index.ts');
+ assert.deepEqual(names(privateTools),providerTools.map(x=>'moneypuck_'+x.name).sort());
+ assert.equal(privateTools.length,10);
+ assert.deepEqual(names(disabled),names(baseTools));
+ assert.deepEqual(names(unbound),names(baseTools));
+ assert.ok(disabled.every((x:any)=>!x.name.startsWith('moneypuck_')));
+ assert.equal(new Set(names(all)).size,all.length);
+ assert.ok(privateTools.every((x:any)=>x.annotations.readOnlyHint===true&&x.annotations.destructiveHint===false));
+ // UFCStats auto-profile lookup may populate a private cache. It is not
+ // part of the MoneyPuck read-only guarantee. Preserve that separate policy.
  const args={name:'moneypuck_get_expected_goals',arguments:{team:'BOS'}};
  assert.ok((await invoke('tools/call',args)).error);
  assert.ok((await invoke('tools/call',{...args,name:'moneypuck_not_a_tool'},true)).error);
@@ -343,4 +354,45 @@ test('manual refresh preflight accepts only a verified empty deployed cron inven
   });
   if(expected)await assert.rejects(assertCronPaused(),expected);else await assertCronPaused();
  }
+});
+
+test('read-only diagnosis reports existing cron, stale offline snapshot, and scheduler claims without writes',async t=>{
+ const {diagnoseHarvest}=await import('../moneypuck-harvester/seed.ts');
+ const {bucket,data}=memoryBucket();
+ await harvest(bucket,fixtureFetch([]),now,'offline-import');
+ const check=new Date(+now+3*86400000),attempt=new Date(+now+2*86400000);
+ data.set(attemptKey,JSON.stringify({attemptedAt:attempt.toISOString()}));
+ data.set('attempts/'+attempt.toISOString().slice(0,10),attempt.toISOString());
+ const before=[...data];
+ const blocked=t.mock.method(globalThis,'fetch',async()=>{throw Error('No provider calls');});
+ const status=await diagnoseHarvest(bucket,async()=>['0 12 * * *'],check);
+ assert.deepEqual(status.schedules,['0 12 * * *']);
+ assert.equal(status.snapshot.stale,true);
+ assert.equal(status.lastAttempt.state,'valid');
+ assert.equal(status.lastAttempt.cooldownActive,false);
+ assert.equal(status.lastAttempt.publishedProviderSnapshot,false);
+ assert.equal(status.schedulerClaims[0].state,'missing');
+ assert.equal(status.schedulerClaims[1].state,'present');
+ assert.equal(status.schedulerClaims[1].claimedAt,attempt.toISOString());
+ assert.deepEqual([...data],before);
+ assert.equal(blocked.mock.callCount(),0);
+});
+test('diagnosis distinguishes missing, malformed and future attempt markers from a valid publication',async()=>{
+ const {diagnoseHarvest}=await import('../moneypuck-harvester/seed.ts');
+ const {bucket,data}=memoryBucket();await harvest(bucket,fixtureFetch([]),now);
+ for(const [value,state] of [[undefined,'missing'],['not JSON','invalid'],['{"attemptedAt":"2999-01-01T00:00:00Z"}','invalid'],[JSON.stringify({attemptedAt:now.toISOString()}),'valid']] as const){
+  if(value===undefined)data.delete(attemptKey);else data.set(attemptKey,value);
+  const result=await diagnoseHarvest(bucket,async()=>[],now);
+  assert.equal(result.lastAttempt.state,state);
+  assert.equal(result.lastAttempt.publishedProviderSnapshot,state==='valid'?true:null);
+  assert.equal(result.lastAttempt.cooldownActive,state==='valid'?true:null);
+ }
+});
+test('diagnostics propagate denied reads and reject malformed schedule inventory',async()=>{
+ const {diagnoseHarvest,cloudflareSeedAdapter}=await import('../moneypuck-harvester/seed.ts');
+ const {bucket}=memoryBucket();await harvest(bucket,fixtureFetch([]),now);
+ await assert.rejects(diagnoseHarvest({get:async key=>{if(key===attemptKey)throw Error('R2 HTTP 403');return bucket.get(key);}},async()=>[],now),/403/);
+ const adapter=cloudflareSeedAdapter('a'.repeat(32),'fixture',async()=>Response.json({success:true,result:{schedules:[{unexpected:'value'}]}}));
+ await assert.rejects(adapter.readCronSchedules(),/schedule schema/);
+ await assert.rejects(diagnoseHarvest(bucket,async()=>{throw Error('Cron HTTP 403');},now),/403/);
 });
