@@ -53,3 +53,37 @@ test('scoreboard distinguishes valid empty from missing schema',async()=>{
   assert.equal(invalid.ok,false);
   if(!invalid.ok)assert.equal(invalid.value.errorCode,'schema');
 });
+
+const injuryUrl='https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries';
+const injury={status:'Out',date:'2026-12-18T04:43Z',athlete:{firstName:'Example',lastName:'Player',displayName:'E. Player',position:{displayName:'Guard'},team:{id:'1',logos:[{href:'https://fixture.invalid/logo'}]},notes:['private nested payload']},details:{type:'Ankle',returnDate:'2026-12-22'},odds:{moneyline:42}};
+const group={id:'1',displayName:'Example Team',injuries:[injury]};
+test('NBA injuries above both legacy input caps normalize with coverage and no nested payload',async()=>{
+ const result=await readEspn('get_injuries',{league:'nba'},async input=>{
+  assert.equal(input,injuryUrl);
+  return Response.json({timestamp:'2026-12-18T12:00:00Z',injuries:[group],padding:'x'.repeat(1250000)});
+ });
+ assert.equal(result.ok,true);
+ if(!result.ok)throw Error('Expected normalized results');
+ assert.deepEqual(result.value.data.injuries,[{teamId:'1',team:'Example Team',injuries:[{fullName:'Example Player',position:'Guard',status:'Out',reportedAt:'2026-12-18T04:43Z',injuryType:'Ankle',location:null,side:null,detail:null,reportedReturnDate:'2026-12-22'}]}]);
+ assert.equal(result.value.data.partial,false);
+ assert.doesNotMatch(JSON.stringify(result.value),/private nested|moneyline|padding|logo/);
+ assert.equal(result.value.data.providerTimestamp,'2026-12-18T12:00:00Z');
+});
+test('NBA injury schema, empty records, and mismatched identities are distinguished',async()=>{
+ const call=async(data:unknown)=>readEspn('get_injuries',{league:'nba'},async()=>Response.json(data));
+ const invalid=await call({});assert.equal(invalid.ok,false);
+ if(!invalid.ok)assert.equal(invalid.value.errorCode,'schema');
+ const empty=await call({injuries:[]});assert.ok(empty.ok);
+ if(empty.ok)assert.equal(empty.value.data.partial,false);
+ const partial=await call({injuries:[{...group,injuries:[injury,{...injury,athlete:{...injury.athlete,team:{id:'2'}}},{status:'Out'}]},null]});
+ assert.ok(partial.ok);
+ if(partial.ok){assert.equal(partial.value.data.partial,true);assert.deepEqual(partial.value.data.counts,{providerGroups:2,returnedGroups:1,invalidGroups:1,providerRecords:3,returnedRecords:1,omittedRecords:2});}
+});
+test('NBA allowance is route-specific and input and normalized output remain bounded',async()=>{
+ const call=async(data:unknown)=>readEspn('get_injuries',{league:'nba'},async()=>Response.json(data));
+ for(const data of [{injuries:[],padding:'x'.repeat(4*1024*1024)}, {injuries:[{...group,injuries:Array.from({length:2000},()=>injury)}]}]){
+  const r=await call(data);assert.equal(r.ok,false);if(!r.ok)assert.equal(r.value.errorCode,'oversize');
+ }
+ const other=await readEspn('get_injuries',{league:'wnba'},async()=>Response.json({injuries:[],padding:'x'.repeat(600000)}));
+ assert.equal(other.ok,false);if(!other.ok)assert.equal(other.value.errorCode,'oversize');
+});

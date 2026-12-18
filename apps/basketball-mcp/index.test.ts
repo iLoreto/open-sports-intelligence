@@ -35,3 +35,16 @@ test('partial history is labeled and service disabled by default',async()=>{
  const res=await service.handle(new Request('https://sport.example/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:2,method:'tools/list'})}));
  const tools=(await res.json() as any).result.tools;assert.ok(tools.every((t:any)=>t.annotations.readOnlyHint));
 });
+
+test('NBA dedicated MCP uses the same bounded normalized provider contract',async()=>{
+ const data={timestamp:'2026-12-18T12:00:00Z',injuries:[{id:'1',displayName:'Example Team',injuries:[{status:'Out',athlete:{firstName:'Example',lastName:'Player',team:{id:'1'}}}]}],padding:'x'.repeat(1250000)};
+ const fetcher:typeof fetch=async input=>{assert.equal(input,'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries');return Response.json(data);};
+ const r=await call('get_injuries',{league:'nba'},fetcher);
+ assert.equal(r.isError,false);
+ assert.equal(r.data.data.injuries[0].injuries[0].fullName,'Example Player');
+ assert.equal(r.data.data.injuries[0].team,'Example Team');
+ assert.equal(r.data.data.counts.returnedRecords,1);
+ assert.doesNotMatch(JSON.stringify(r.data),/padding/);
+ const failure=await call('get_injuries',{league:'nba'},async()=>new Response('',{status:429}));
+ assert.equal(failure.isError,true);assert.equal(failure.data.errorCode,'http');assert.equal(failure.data.httpStatus,429);
+});

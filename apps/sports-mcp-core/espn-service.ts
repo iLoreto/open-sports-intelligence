@@ -34,6 +34,9 @@ export async function readLimited(stream: ReadableStream<Uint8Array> | null, max
 }
 
 // One low-level provider fetch for the gateway, web, and dedicated sport adapters.
+const nbaInjuryUrl = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries';
+const nbaInjuryMaxBytes = 4 * 1024 * 1024;
+
 const allowedHosts = new Set(['site.api.espn.com','site.web.api.espn.com','sports.core.api.espn.com']);
 export type EspnErrorKind = 'http' | 'schema' | 'timeout' | 'network' | 'invalid_json' | 'oversize' | 'missing_body' | 'not_found' | 'ambiguous';
 export class EspnResponseError extends Error {
@@ -50,7 +53,7 @@ export function espnErrorFields(error: EspnResponseError) {
   return { errorCode: error.kind, ...(error.status === undefined ? {} : { httpStatus: error.status }) };
 }
 
-// Preserve the existing per-caller contracts until #118 defines a common payload policy.
+// Preserve per-caller limits except the exact measured NBA injuries route (#118).
 // Profiles are selected by internal adapters, never by caller tool arguments.
 export async function fetchEspnJson(url: string, fetcher: typeof fetch, profile: 'gateway' | 'dedicated'): Promise<Record<string, unknown>> {
   const u = new URL(url);
@@ -74,7 +77,7 @@ export async function fetchEspnJson(url: string, fetcher: typeof fetch, profile:
   if (!response.body) throw new EspnResponseError('missing_body', 'Missing response body');
   let raw: string;
   try {
-    raw = await readLimited(response.body, dedicated ? 1024 * 1024 : 512 * 1024,
+    raw = await readLimited(response.body, url === nbaInjuryUrl ? nbaInjuryMaxBytes : dedicated ? 1024 * 1024 : 512 * 1024,
       dedicated ? 'Payload exceeds limit' : 'Payload exceeds size limit');
   } catch (error) {
     if (error instanceof PayloadLimitError) throw new EspnResponseError('oversize', error.message);
@@ -85,6 +88,50 @@ export async function fetchEspnJson(url: string, fetcher: typeof fetch, profile:
   catch { throw new EspnResponseError('invalid_json', 'ESPN returned invalid JSON'); }
   if (!isObject(data) || data.error || data.errors) throw new EspnResponseError('schema', 'Unexpected ESPN payload');
   return data;
+}
+
+// The verified NBA injury response groups records by provider team.
+// Do not forward nested athlete/team logos, links, notes or market fields.
+function normalizeNbaInjuries(data: Record<string, unknown>) {
+  if (!Array.isArray(data.injuries)) throw new EspnResponseError('schema', 'Missing NBA injury groups');
+  const label = (v: unknown, max = 160): string | null =>
+    typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : null;
+  const date = (v: unknown): string | null =>
+    typeof v === 'string' && /^\d{4}-\d{2}-\d{2}(?:T.*Z)?$/.test(v) &&
+    validDate(v.slice(0,10).replaceAll('-','')) && Number.isFinite(Date.parse(v)) ? v : null;
+  const groups = [];
+  let providerRecords = 0, returnedRecords = 0, omittedRecords = 0, invalidGroups = 0;
+  for (const group of data.injuries) {
+    if (!isObject(group) || !Array.isArray(group.injuries)) { invalidGroups++; continue; }
+    const teamId = numericId(group.id) ? group.id : null;
+    const team = label(group.displayName);
+    const injuries = [];
+    for (const raw of group.injuries) {
+      providerRecords++;
+      const athlete = isObject(raw) && isObject(raw.athlete) ? raw.athlete : null;
+      const fullName = athlete && (label(athlete.fullName) ??
+        (label(athlete.firstName) && label(athlete.lastName) ? label(athlete.firstName + ' ' + athlete.lastName) : null));
+      const status = isObject(raw) ? label(raw.status) : null;
+      const athleteTeam = athlete && isObject(athlete.team) ? athlete.team : null;
+      if (!teamId || !team || !fullName || !status || !isObject(raw) || (athleteTeam && numericId(athleteTeam.id) && athleteTeam.id !== teamId)) { omittedRecords++; continue; }
+      const position = athlete && isObject(athlete.position) ? label(athlete.position.displayName) ?? label(athlete.position.abbreviation) : null;
+      const details = isObject(raw.details) ? raw.details : {};
+      injuries.push({fullName, position, status, reportedAt: date(raw.date),
+        injuryType: label(details.type), location: label(details.location), side: label(details.side),
+        detail: label(details.detail), reportedReturnDate: date(details.returnDate)});
+      returnedRecords++;
+    }
+    if (!teamId || !team) { invalidGroups++; continue; }
+    groups.push({teamId, team, injuries});
+  }
+  const normalized = {providerTimestamp: date(data.timestamp), injuries: groups,
+    counts: {providerGroups: data.injuries.length, returnedGroups: groups.length, invalidGroups,
+      providerRecords, returnedRecords, omittedRecords},
+    partial: invalidGroups > 0 || omittedRecords > 0};
+  // Bound the normalized output independently as well; never silently truncate.
+  if (new TextEncoder().encode(JSON.stringify(normalized)).byteLength > 256 * 1024)
+    throw new EspnResponseError('oversize', 'Normalized NBA injuries exceed output limit');
+  return normalized;
 }
 
 export type EspnResult =
@@ -133,6 +180,11 @@ export async function readEspn(name: string, args: Record<string, unknown>, fetc
   const providerFail = (error: string, details: {errorCode?: EspnErrorKind; httpStatus?: number} = {errorCode:'schema'}): EspnResult => ({ ok: false, value: { error, source: url, fetchedAt, ...details } });
   try {
     const data = await fetchEspnJson(url, fetcher, 'gateway');
+    if (name === 'get_injuries' && args.league === 'nba') {
+      return {ok:true,value:{source:url,fetchedAt,
+        coverage:'ESPN reported NBA injuries only; provider timestamp and row counts included. Missing or omitted records are not evidence of availability. Return dates are provider estimates, not confirmed lineups. Completeness not guaranteed.',
+        data:normalizeNbaInjuries(data)}};
+    }
     if ((name === 'get_scoreboard' || name === 'get_schedule') && !Array.isArray(data.events))
       return providerFail('ESPN scoreboard schema missing events');
     if (name === 'get_ufc_fighter_profile') {
