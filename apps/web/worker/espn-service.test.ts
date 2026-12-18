@@ -87,3 +87,45 @@ test('NBA allowance is route-specific and input and normalized output remain bou
  const other=await readEspn('get_injuries',{league:'wnba'},async()=>Response.json({injuries:[],padding:'x'.repeat(600000)}));
  assert.equal(other.ok,false);if(!other.ok)assert.equal(other.value.errorCode,'oversize');
 });
+
+for(const [league,path,size] of [['nfl','football/nfl',8775909],['nhl','hockey/nhl',1002981],['mlb','baseball/mlb',1630138]] as const){
+ test(league+' measured-size injury response uses normalized team contract',async()=>{
+  const url='https://site.api.espn.com/apis/site/v2/sports/'+path+'/injuries';
+  let calls=0;
+  const r=await readEspn('get_injuries',{league},async input=>{
+   calls++;assert.equal(input,url);
+   return Response.json({timestamp:'2026-12-18T12:00:00Z',injuries:[{...group,injuries:[{...injury,status:'Active'},injury]}],padding:'x'.repeat(size)});
+  });
+  assert.ok(r.ok);
+  if(r.ok){
+   assert.deepEqual(r.value.data.counts,{providerGroups:1,returnedGroups:1,invalidGroups:0,providerRecords:2,returnedRecords:2,omittedRecords:0});
+   assert.equal((r.value.data.injuries as any)[0].injuries[0].status,'Active');
+   assert.match(r.value.coverage,new RegExp(league.toUpperCase()));
+   assert.doesNotMatch(JSON.stringify(r.value),/padding|moneyline|private nested/);
+  }
+  assert.equal(calls,1);
+ });
+ test(league+' injury cap remains bounded',async()=>{
+  const cap=(league==='nfl'?12:4)*1024*1024;
+  const r=await readEspn('get_injuries',{league},async()=>Response.json({injuries:[],padding:'x'.repeat(cap)}));
+  assert.equal(r.ok,false);
+  if(!r.ok)assert.equal(r.value.errorCode,'oversize');
+ });
+}
+test('non-injury NFL routes and modified injury URLs retain legacy limits',async()=>{
+ const fetcher:typeof fetch=async()=>Response.json({events:[],padding:'x'.repeat(2*1024*1024)});
+ const r=await readEspn('get_scoreboard',{league:'nfl',date:'20261218'},fetcher);
+ assert.equal(r.ok,false);if(!r.ok)assert.equal(r.value.errorCode,'oversize');
+ await assert.rejects(fetchEspnJson('https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries?limit=1000',fetcher,'dedicated'),e=>e instanceof EspnResponseError&&e.kind==='oversize');
+});
+test('shared dedicated team adapter matches gateway injury contract for measured leagues',async()=>{
+ const {teamService}=await import('../../sports-mcp-core/team-service.ts');
+ const service=teamService('fixture',{nfl:'football/nfl',nhl:'hockey/nhl',mlb:'baseball/mlb'},false);
+ for(const league of ['nfl','nhl','mlb']){
+  const fetcher:typeof fetch=async()=>Response.json({injuries:[group],timestamp:'2026-12-18T12:00:00Z'});
+  const a=await readEspn('get_injuries',{league},fetcher);
+  assert.ok(a.ok);
+  const b=await service.execute('get_injuries',{league},fetcher);
+  if(a.ok){assert.equal(b.source,a.value.source);assert.deepEqual(b.data,a.value.data);}
+ }
+});
