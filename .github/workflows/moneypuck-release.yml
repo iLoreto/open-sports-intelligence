@@ -3,11 +3,15 @@ on:
   pull_request:
     paths:
       - 'apps/moneypuck-*/**'
+      - 'apps/web/worker/mcp.ts'
+      - 'apps/sports-mcp-core/**'
       - '.github/workflows/moneypuck-release.yml'
   push:
     branches: [main]
     paths:
       - 'apps/moneypuck-*/**'
+      - 'apps/web/worker/mcp.ts'
+      - 'apps/sports-mcp-core/**'
       - '.github/workflows/moneypuck-release.yml'
   workflow_dispatch:
     inputs:
@@ -17,6 +21,7 @@ on:
         type: choice
         options:
           - verify
+          - diagnose
           - bootstrap
           - redeploy
           - recover
@@ -73,12 +78,21 @@ jobs:
         run: |
           set -euo pipefail
           case "$OPERATION" in
-            verify) ;;
+            verify|diagnose) ;;
             bootstrap|redeploy|recover|mcp-only|refresh) [[ "$CONFIRMATION" == APPROVE-PRIVATE-MONEYPUCK ]] ;;
             *) exit 1 ;;
           esac
           jq -e '.workers_dev == false and .preview_urls == false and (.routes // [] | length == 0) and .triggers.crons == ["0 12 * * *"] and .r2_buckets == [{"binding":"DATASETS","bucket_name":"moneypuck-data"}]' apps/moneypuck-harvester/wrangler.jsonc >/dev/null
           jq -e '.workers_dev == false and .preview_urls == false and (.routes // [] | length == 0) and .vars.PUBLIC_ACCESS == "disabled" and .r2_buckets == [{"binding":"DATASETS","bucket_name":"moneypuck-data"}]' apps/moneypuck-mcp/wrangler.jsonc >/dev/null
+      - name: Diagnose existing harvester and R2 snapshot (read-only, no provider requests)
+        if: inputs.operation == 'diagnose'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          node --experimental-strip-types apps/moneypuck-harvester/seed.ts --diagnose | tee /tmp/moneypuck-diagnostics.json
+          { echo '### MoneyPuck harvester diagnostics'; echo '```json'; cat /tmp/moneypuck-diagnostics.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Provision private bucket (first deployment only)
         if: inputs.operation == 'bootstrap'
         working-directory: apps/web
@@ -131,7 +145,7 @@ jobs:
           npx --no-install wrangler deploy --config ../moneypuck-harvester/wrangler.jsonc
           npx --no-install wrangler deploy --config ../moneypuck-mcp/wrangler.jsonc
       - name: Verify deployed cron
-        if: inputs.operation != 'refresh'
+        if: inputs.operation != 'refresh' && inputs.operation != 'diagnose'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -139,6 +153,7 @@ jobs:
           set -euo pipefail
           curl -fsS --max-time 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/moneypuck-harvester/schedules" | jq -e '.success == true and (.result | if type == "array" then . else .schedules end | length == 1 and .[0].cron == "0 12 * * *")' >/dev/null
       - name: Verify actual R2 snapshot and ten analytics queries
+        if: inputs.operation != 'diagnose'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

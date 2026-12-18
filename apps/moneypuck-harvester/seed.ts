@@ -1,5 +1,5 @@
 import { harvest, harvestIfDue, attemptKey } from './index.ts';
-import { readManifest, manifestKey, kinds, sourceUrl, seasonFor, parseCsv, projectCsv, type WriteBucket } from '../moneypuck-core/data.ts';
+import { readManifest, manifestKey, kinds, sourceUrl, seasonFor, parseCsv, projectCsv, metadata, type ReadBucket, type WriteBucket } from '../moneypuck-core/data.ts';
 
 // Only an empty bucket may initiate a seed. The caller must prove that no
 // deployed harvester exists before fetching upstream, avoiding cron overlap.
@@ -78,6 +78,45 @@ export async function recoverInitial(bucket:WriteBucket,assertNoHarvester:()=>Pr
   return {status:'recovered',manifest:await harvest(bucket,offline,now,'offline-import')};
 }
 
+
+// Read-only operator diagnostics: never call the provider, alter a cron,
+// clear an attempt marker, or publish a snapshot. Claim keys record a
+// scheduler claim, not completion; only the current manifest proves success.
+export async function diagnoseHarvest(bucket:ReadBucket,readCronSchedules:()=>Promise<string[]>,now=new Date()){
+  if(!Number.isFinite(now.valueOf()))throw Error('Invalid diagnostic time');
+  const schedules=await readCronSchedules();
+  const m=await readManifest(bucket);
+  const marker=await bucket.get(attemptKey);
+  const validTimestamp=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v));
+  let attemptedAt:string|null=null;
+  let attemptState:'missing'|'invalid'|'valid'='missing';
+  if(marker){
+    const raw=await marker.text(); // Storage/read failures propagate.
+    let value:unknown;
+    try{value=JSON.parse(raw)?.attemptedAt;}catch{}
+    if(validTimestamp(value)&&Date.parse(value)<=+now){
+      attemptedAt=new Date(value).toISOString();attemptState='valid';
+    }else attemptState='invalid';
+  }
+  const days=[0,1,2].map(offset=>new Date(+now-offset*86400000).toISOString().slice(0,10));
+  const schedulerClaims=await Promise.all(days.map(async day=>{
+    const object=await bucket.get('attempts/'+day);
+    if(!object)return {day,state:'missing',claimedAt:null};
+    const raw=await object.text();
+    const valid=validTimestamp(raw)&&new Date(raw).toISOString().slice(0,10)===day&&Date.parse(raw)<=+now;
+    return {day,state:valid?'present':'invalid',claimedAt:valid?new Date(raw).toISOString():null};
+  }));
+  const eligibleAt=attemptedAt?new Date(Date.parse(attemptedAt)+86400000).toISOString():null;
+  return {
+    checkedAt:now.toISOString(),schedules,snapshot:metadata(m,+now),
+    lastAttempt:{state:attemptState,attemptedAt,eligibleAt,
+      cooldownActive:eligibleAt===null?null:Date.parse(eligibleAt)>+now,
+      publishedProviderSnapshot:attemptedAt===null?null:m.origin!=='offline-import'&&Date.parse(m.harvestedAt)>=Date.parse(attemptedAt)},
+    schedulerClaims,
+    coverage:'Read-only R2 markers and Cloudflare schedule configuration. Claims are not successful invocations; missing claims do not prove cron did not run. A recorded attempt without a published provider snapshot may be incomplete or failed; inspect runtime logs. No provider requests or writes made.'
+  };
+}
+
 export function cloudflareSeedAdapter(account:string,token:string,request:typeof fetch=fetch){
   if(!/^[0-9a-f]{32}$/i.test(account)||!token)throw Error('Cloudflare account ID or token missing/invalid');
   const root='https://api.cloudflare.com/client/v4/accounts/'+account;
@@ -118,20 +157,25 @@ export function cloudflareSeedAdapter(account:string,token:string,request:typeof
     if(!data.success||!Array.isArray(data.result)||data.result_info?.cursor||(data.result_info?.total_count??0)>data.result.length)throw Error('Incomplete Worker inventory');
     if(data.result.some(w=>w.id==='moneypuck-harvester'))throw Error('Harvester already deployed with no snapshot; stop and inspect scheduled execution before seeding');
   }
-  async function assertCronPaused(){
+  async function readCronSchedules(){
     const r=await call(root+'/workers/scripts/moneypuck-harvester/schedules');
     if(!r.ok)throw Error('Cannot verify paused harvester cron: HTTP '+r.status);
     const data=await r.json() as {success?:boolean;result?:unknown[]|{schedules?:unknown[]};result_info?:{cursor?:string;total_count?:number}};
     const schedules=Array.isArray(data.result)?data.result:data.result?.schedules;
     if(data.success!==true||!Array.isArray(schedules)||data.result_info?.cursor||(data.result_info?.total_count??0)>schedules.length)throw Error('Cannot verify paused harvester cron: incomplete schedule inventory');
+    if(!schedules.every(s=>s&&typeof s==='object'&&'cron' in s&&typeof s.cron==='string'&&s.cron.length<=100))throw Error('Cannot verify harvester cron: unexpected schedule schema');
+    return schedules.map(s=>(s as {cron:string}).cron);
+  }
+  async function assertCronPaused(){
+    const schedules=await readCronSchedules();
     if(schedules.length!==0)throw Error('Pause all moneypuck-harvester cron triggers and ensure no invocation is running before manual refresh');
   }
-  return {bucket,assertNoHarvester,assertCronPaused};
+  return {bucket,assertNoHarvester,assertCronPaused,readCronSchedules};
 }
 if(import.meta.main){
-  const {bucket,assertNoHarvester,assertCronPaused}=cloudflareSeedAdapter(process.env.CLOUDFLARE_ACCOUNT_ID??'',process.env.CLOUDFLARE_API_TOKEN??'');
+  const {bucket,assertNoHarvester,assertCronPaused,readCronSchedules}=cloudflareSeedAdapter(process.env.CLOUDFLARE_ACCOUNT_ID??'',process.env.CLOUDFLARE_API_TOKEN??'');
   const args=process.argv.slice(2);
-  if(args.length>1||args.some(arg=>arg!=='--recover'&&arg!=='--refresh'))throw Error('Unknown or conflicting harvest operation');
-  const result=args.includes('--refresh')?await refreshExisting(bucket,assertCronPaused):args.includes('--recover')?await recoverInitial(bucket,assertNoHarvester):await seedInitial(bucket,assertNoHarvester);
+  if(args.length>1||args.some(arg=>arg!=='--recover'&&arg!=='--refresh'&&arg!=='--diagnose'))throw Error('Unknown or conflicting harvest operation');
+  const result=args.includes('--diagnose')?await diagnoseHarvest(bucket,readCronSchedules):args.includes('--refresh')?await refreshExisting(bucket,assertCronPaused):args.includes('--recover')?await recoverInitial(bucket,assertNoHarvester):await seedInitial(bucket,assertNoHarvester);
   console.log(JSON.stringify(result,null,2));
 }
