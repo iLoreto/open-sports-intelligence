@@ -1,5 +1,5 @@
 import { arr,obj,str,espn,selected,clean,tool,day,numericId,season,createMcp,type Args } from './transport.ts';
-import { readEspn, EspnResponseError } from './espn-service.ts';
+import { readEspn, EspnResponseError, normalizedInjuryLeague } from './espn-service.ts';
 type Game={id:string;date:string;teams:{id:string;name:string|null;score:number;venue:string|null}[]};
 function score(v:unknown):number|null{
  if(obj(v))v=v.value??v.displayValue;
@@ -65,7 +65,7 @@ export function teamService(name:string,paths:Record<string,string>,soccer:boole
    const meetings=games.filter(g=>ids.every(id=>g.teams.some(t=>t.id===id))).slice(0,10).map(g=>({...g,scores:ids.map(id=>g.teams.find(t=>t.id===id)!.score)}));
    return {...meta,teamIds:ids,sample:meetings.length,leftWins:meetings.filter(g=>g.scores[0]>g.scores[1]).length,rightWins:meetings.filter(g=>g.scores[1]>g.scores[0]).length,ties:meetings.filter(g=>g.scores[0]===g.scores[1]).length,meetings};
   }
-  if(name==='get_injuries'&&args.league==='nba'){
+  if(name==='get_injuries'&&normalizedInjuryLeague(args.league)){
    const r=await readEspn(name,args,fetcher);
    if(r.ok===false)throw new EspnResponseError(r.value.errorCode??'network',r.value.error,r.value.httpStatus);
    return r.value;
