@@ -120,10 +120,10 @@ export async function verifyNovigWorker(request: Request, fetcher: typeof fetch 
     const nbaMarkets = (nba?.markets??[]) as Array<{outcomes:Array<{bid?:{price:string;qty:number}}> }>;
     const sawQuote = nbaMarkets.some(m=>m.outcomes.some(o=>!!o.bid));
     const sawEvent = Array.isArray(nba?.events)&&nba.events.some(e=>isObject(e)&&e.league==='NBA'&&nbaMarkets.length>0&&((nba?.markets??[]) as Record<string,unknown>[]).some(m=>m.eventId===e.eventId));
-    return response({source:'Novig production public API via Cloudflare preview Worker',retrievedAt:new Date().toISOString(),
+    return response({source:'Novig production public API via Cloudflare preview Worker',probeRevision:'catalog-and-leagues',retrievedAt:new Date().toISOString(),
       leagues,checks,samples,verified:sawQuote&&sawEvent,note:'Bounded diagnostic samples only; no quote normalization or coverage guarantee.'},sawQuote&&sawEvent?200:502);
   } catch(e) {
-    return response({source:'Novig production public API via Cloudflare preview Worker',retrievedAt:new Date().toISOString(),
+    return response({source:'Novig production public API via Cloudflare preview Worker',probeRevision:'catalog-and-leagues',retrievedAt:new Date().toISOString(),
       checks,samples,verified:false,error:e instanceof Error?e.message:'Verification failed'},502);
   }
 }
