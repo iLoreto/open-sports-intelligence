@@ -8,9 +8,10 @@ test('preview probe has fixed host, GET-only upstream and sanitized event/market
  const response=await verifyNovigWorker(new Request(preview,{method:'POST',body:''}),async(input,init)=>{
   const url=new URL(String(input));calls.push(url);
   assert.equal(url.origin,'https://api.novig.com');
-  assert.equal(init?.method,'GET');assert.equal(init?.redirect,'error');assert.deepEqual(init?.headers,{Accept:'application/json'});
+  assert.equal(init?.method,'GET');assert.equal(init?.redirect,'manual');assert.deepEqual(init?.headers,{Accept:'application/json'});
   if(url.pathname.endsWith('/types/leagues'))return Response.json(['NBA']);
   if(url.pathname.endsWith('/catalog/markets')){
+   if(!url.searchParams.has('league')) return Response.json({items:[]});
    assert.equal(url.searchParams.get('league'),'NBA');assert.equal(url.searchParams.get('marketType'),'MONEY');
    return Response.json({items:[{marketId:id(1),eventId:id(2),marketType:'MONEY',status:'OPEN',startsTs:Date.now()+1000,privateField:'not returned',
     outcomes:[{outcomeId:id(3),name:'Fixture A',side:'HOME',bid:{price:'0.5',qty:5}},{outcomeId:id(4),name:'Fixture B',side:'AWAY'}]}]});
@@ -18,9 +19,9 @@ test('preview probe has fixed host, GET-only upstream and sanitized event/market
   return Response.json({eventId:id(2),league:'NBA',game:{homeCompetitorId:id(5),awayCompetitorId:id(6)},privateField:'not returned'});
  });
  assert.equal(response.status,200);
- const body=await response.json() as any;assert.equal(body.verified,true);assert.equal(body.samples.length,1);
- assert.equal(body.samples[0].markets[0].privateField,undefined);assert.equal(body.samples[0].events[0].privateField,undefined);
- assert.equal(calls.length,3);
+ const body=await response.json() as any;assert.equal(body.verified,true);assert.equal(body.samples.length,2);
+ assert.equal(body.samples[1].markets[0].privateField,undefined);assert.equal(body.samples[1].events[0].privateField,undefined);
+ assert.equal(calls.length,4);
 });
 test('production and non-preview hosts cannot run probe; no user-supplied params or bodies',async()=>{
  const never=async()=>{throw Error('unexpected fetch');};
