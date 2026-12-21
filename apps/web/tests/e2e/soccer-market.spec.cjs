@@ -10,7 +10,7 @@ test('European soccer selector scans shared API without altering the research le
      {eventTicker:'KXLALIGAGAME-FIXTURE',espnGameId:'654',ticker:'KXLALIGAGAME-FIXTURE-TIE',event:'Bilbao vs Real Betis',title:'Draw · regulation time',side:'YES',askCents:58,yesBid:'0.57',yesAsk:'0.58',noAsk:'0.43',last:'0.57',volume24h:null}
    ],partialCoverage:false,note:'Fixture',pagesScanned:1,sportsEvents:1,scheduledGames:1}});
  });
- await page.goto('/');
+ await page.goto('http://127.0.0.1:4179/');
  await page.getByRole('button',{name:'Market Scanner',exact:true}).click();
  await page.getByRole('combobox',{name:'European soccer market league'}).selectOption('laliga');
  await page.getByRole('button',{name:/Scan now/}).click();
