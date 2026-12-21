@@ -64,13 +64,24 @@ export async function verifyNovigWorker(request: Request, fetcher: typeof fetch 
   } catch { /* preserve the failed check in the evidence; continue the separate league endpoint */ }
   try {
     const leagueData = await get('types/leagues');
-    if (!Array.isArray(leagueData) || leagueData.length>500 ||
-        leagueData.some(x=>typeof x!=='string'||!/^[A-Z0-9_.-]{1,50}$/i.test(x))) throw new Error('Unexpected league list');
-    const leagues = leagueData as string[];
+    // The contract specifies an array of canonical names (strings), not a
+    // restricted uppercase identifier grammar. A title with spaces must not
+    // invalidate an entire feed. Capture only bounded structural metadata.
+    const leagueShape = Array.isArray(leagueData)
+      ? {kind:'array',length:leagueData.length,stringCount:leagueData.filter(x=>typeof x==='string').length,
+        validIdentifierCount:leagueData.filter(x=>typeof x==='string'&&/^[A-Z0-9_.-]{1,50}$/i.test(x)).length,
+        itemTypes:[...new Set(leagueData.slice(0,20).map(x=>Array.isArray(x)?'array':x===null?'null':typeof x))]}
+      : {kind:leagueData===null?'null':typeof leagueData,
+        keys:isObject(leagueData)?Object.keys(leagueData).slice(0,15).map(k=>k.slice(0,60)):[]};
+    samples.push({kind:'league_response_shape',shape:leagueShape});
+    if (!Array.isArray(leagueData) || leagueData.length>5000 ||
+        leagueData.some(x=>typeof x!=='string')) throw new Error('Unexpected league list');
+    // Only known, safe target identifiers may become upstream query parameters.
+    const leagues = (leagueData as string[]).filter(x=>/^[A-Z0-9_. -]{1,100}$/i.test(x)).slice(0,5000);
     // Read only provider-advertised identifiers. NBA is the first adapter target;
     // discover actual soccer league names from the returned list without guessing.
-    const soccer = leagues.find(x=>/^(EPL|ENGLAND_PREMIER_LEAGUE|SOCCER_EPL|PREMIER_LEAGUE|ENG[._-]1)$/i.test(x));
-    const targets = [...leagues.filter(x=>x==='NBA'),...(soccer?[soccer]:[])];
+    const soccer = leagues.find(x=>/^(EPL|ENGLAND_PREMIER_LEAGUE|ENGLISH PREMIER LEAGUE|SOCCER_EPL|PREMIER_LEAGUE|PREMIER LEAGUE|ENG[._-]1)$/i.test(x));
+    const targets = [...(leagues.includes('NBA')?['NBA']:[]),...(soccer?[soccer]:[])];
     if(!targets.includes('NBA')) throw new Error('NBA is not advertised by Novig');
     for (const league of targets) {
       const types = league==='NBA'?'MONEY':'MONEYLINE_3_WAY_WIN,MONEYLINE_3_WAY_DRAW';
@@ -120,10 +131,10 @@ export async function verifyNovigWorker(request: Request, fetcher: typeof fetch 
     const nbaMarkets = (nba?.markets??[]) as Array<{outcomes:Array<{bid?:{price:string;qty:number}}> }>;
     const sawQuote = nbaMarkets.some(m=>m.outcomes.some(o=>!!o.bid));
     const sawEvent = Array.isArray(nba?.events)&&nba.events.some(e=>isObject(e)&&e.league==='NBA'&&nbaMarkets.length>0&&((nba?.markets??[]) as Record<string,unknown>[]).some(m=>m.eventId===e.eventId));
-    return response({source:'Novig production public API via Cloudflare preview Worker',probeRevision:'catalog-and-leagues',retrievedAt:new Date().toISOString(),
-      leagues,checks,samples,verified:sawQuote&&sawEvent,note:'Bounded diagnostic samples only; no quote normalization or coverage guarantee.'},sawQuote&&sawEvent?200:502);
+    return response({source:'Novig production public API via Cloudflare preview Worker',probeRevision:'league-shape-v2',retrievedAt:new Date().toISOString(),
+      leagues:leagues.slice(0,100),checks,samples,verified:sawQuote&&sawEvent,note:'Bounded diagnostic samples only; no quote normalization or coverage guarantee.'},sawQuote&&sawEvent?200:502);
   } catch(e) {
-    return response({source:'Novig production public API via Cloudflare preview Worker',probeRevision:'catalog-and-leagues',retrievedAt:new Date().toISOString(),
+    return response({source:'Novig production public API via Cloudflare preview Worker',probeRevision:'league-shape-v2',retrievedAt:new Date().toISOString(),
       checks,samples,verified:false,error:e instanceof Error?e.message:'Verification failed'},502);
   }
 }
