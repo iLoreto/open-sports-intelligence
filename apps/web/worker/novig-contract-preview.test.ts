@@ -9,7 +9,7 @@ test('preview probe has fixed host, GET-only upstream and sanitized event/market
   const url=new URL(String(input));calls.push(url);
   assert.equal(url.origin,'https://api.novig.com');
   assert.equal(init?.method,'GET');assert.equal(init?.redirect,'manual');assert.deepEqual(init?.headers,{Accept:'application/json'});
-  if(url.pathname.endsWith('/types/leagues'))return Response.json(['NBA']);
+  if(url.pathname.endsWith('/types/leagues'))return Response.json(['NBA','League With Spaces','Other / Name']);
   if(url.pathname.endsWith('/catalog/markets')){
    if(!url.searchParams.has('league')) return Response.json({items:[]});
    assert.equal(url.searchParams.get('league'),'NBA');assert.equal(url.searchParams.get('marketType'),'MONEY');
@@ -19,8 +19,8 @@ test('preview probe has fixed host, GET-only upstream and sanitized event/market
   return Response.json({eventId:id(2),league:'NBA',game:{homeCompetitorId:id(5),awayCompetitorId:id(6)},privateField:'not returned'});
  });
  assert.equal(response.status,200);
- const body=await response.json() as any;assert.equal(body.verified,true);assert.equal(body.samples.length,2);
- assert.equal(body.samples[1].markets[0].privateField,undefined);assert.equal(body.samples[1].events[0].privateField,undefined);
+ const body=await response.json() as any;assert.equal(body.verified,true);assert.equal(body.samples.length,3);assert.equal(body.samples[1].kind,'league_response_shape');
+ assert.equal(body.samples[2].markets[0].privateField,undefined);assert.equal(body.samples[2].events[0].privateField,undefined);
  assert.equal(calls.length,4);
 });
 test('production and non-preview hosts cannot run probe; no user-supplied params or bodies',async()=>{
@@ -36,4 +36,16 @@ test('provider denial and absence of quote data are blocked, never synthesized',
  assert.equal(r.status,502);assert.equal((await r.json() as any).verified,false);
  const empty=await verifyNovigWorker(new Request(preview,{method:'POST'}),async input=>Response.json(String(input).endsWith('/types/leagues')?['NBA']:{items:[]}));
  assert.equal(empty.status,502);
+});
+
+test('a non-array league response remains a blocking schema mismatch and exposes only shape',async()=>{
+ const response=await verifyNovigWorker(new Request(preview,{method:'POST'}),async input=>
+   Response.json(String(input).endsWith('/types/leagues')?{leagues:['NBA'],privateField:'never serialize this value'}:{items:[]}));
+ assert.equal(response.status,502);
+ const body=await response.json() as any;
+ assert.equal(body.error,'Unexpected league list');
+ assert.equal(body.samples[1].kind,'league_response_shape');
+ assert.equal(body.samples[1].shape.kind,'object');
+ assert.equal(body.samples[1].shape.keys.includes('leagues'),true);
+ assert.equal(JSON.stringify(body).includes('never serialize this value'),false);
 });
