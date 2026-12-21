@@ -26,7 +26,9 @@ export async function verifyNovigWorker(request: Request, fetcher: typeof fetch 
   const url = new URL(request.url);
   if (url.protocol !== 'https:' || !previewHost.test(url.hostname) || url.port) return response({error:'Not found'},404);
   if (request.method !== 'POST') return response({error:'Method not allowed'},405);
-  if (url.search || request.body) return response({error:'No input accepted'},400);
+  if (url.search) return response({error:'No input accepted'},400);
+  try { if ((await readLimited(request.body,1)).length) return response({error:'No input accepted'},400); }
+  catch { return response({error:'No input accepted'},400); }
   const started = Date.now();
   const deadline = AbortSignal.any([request.signal,AbortSignal.timeout(55_000)]);
   const samples: Record<string,unknown>[] = [];
