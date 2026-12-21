@@ -1106,3 +1106,82 @@ test('UFCStats exact-name lookup fetches missing profile, stores it and serves c
  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM ufcstats_snapshots').get()?.n,1);
  }finally{sqlite.close();}
 });
+
+test('authenticated MCP market scan matches the web scanner on frozen provider fixtures', async t => {
+  const game = { ...scoreboardGame('pre'), id: '123' };
+  const mock = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'site.api.espn.com') return Response.json({ events: [game] });
+    if (url.searchParams.has('series_ticker')) return Response.json(discovery(game.date));
+    assert.equal(url.searchParams.get('tickers'), eventTicker);
+    return Response.json({ events: [{ event_ticker: eventTicker, title: 'Boston at Philadelphia', markets: [market] }] });
+  });
+  const web = await (await scan()).json() as any;
+  const response = await mcpRequest('tools/call', { name: 'scan_markets', arguments: { provider: 'kalshi', league: 'nba', min: 50, max: 72 } });
+  const payload = (await response.json() as any).result;
+  assert.equal(payload.isError, false);
+  const value = JSON.parse(payload.content[0].text);
+  assert.equal(value.source, 'Kalshi public API');
+  assert.equal(value.markets.length, 1);
+  assert.ok(Number.isFinite(Date.parse(value.scannedAt)));
+  assert.deepEqual({...value, scannedAt: null, cache: {...value.cache, ageSeconds: 0}},
+    {...web, scannedAt: null, cache: {...web.cache, ageSeconds: 0}});
+  assert.equal(mock.mock.callCount(), 10);
+});
+
+test('market scanner MCP rejects invalid arguments and unavailable Novig without fetching', async t => {
+  const noFetch = t.mock.method(globalThis, 'fetch', async () => { throw Error('unexpected upstream call'); });
+  const args = { provider: 'kalshi', league: 'nba', min: 50, max: 72 };
+  const listing = await (await mcpRequest('tools/list')).json() as any;
+  const definition = listing.result.tools.find((x: any) => x.name === 'scan_markets');
+  assert.ok(definition.annotations.readOnlyHint);
+  assert.deepEqual(definition._meta.securitySchemes, [{type:'oauth2',scopes:['sports:read']}]);
+  const anonymous = new Request('https://example.test/mcp',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'scan_markets',arguments:args}})});
+  assert.equal((await handleMcp(anonymous,fetch,{},false)).status,401);
+  for (const invalid of [{...args,provider:'other'},{...args,league:'epl'},{...args,min:72,max:50},{...args,min:'50'},{...args,min:0},{...args,url:'https://evil.invalid'}]) {
+    const r = await mcpRequest('tools/call',{name:'scan_markets',arguments:invalid});
+    assert.equal((await r.json() as any).result.isError,true);
+  }
+  const r = await mcpRequest('tools/call',{name:'scan_markets',arguments:{...args,provider:'novig'}});
+  const novig = (await r.json() as any).result;
+  assert.equal(novig.isError,true);
+  const web = await worker.fetch(request('/api/markets/scan?provider=novig&league=nba&min=50&max=72','POST'),{ASSETS:assets});
+  assert.equal(web.status,501);
+  assert.deepEqual(JSON.parse(novig.content[0].text),await web.json());
+  assert.equal(noFetch.mock.callCount(),0);
+});
+
+test('web and MCP market scan reuse the same D1 snapshot across different ranges', async t => {
+  const {DatabaseSync} = await import('node:sqlite');
+  const {readFileSync} = await import('node:fs');
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(readFileSync(new URL('../migrations/0001_scan_cache.sql',import.meta.url),'utf8'));
+  const DB = {prepare(sql:string) {
+    const statement = sqlite.prepare(sql);
+    return {bind(...args:any[]) {return {
+      first: async <T>() => (statement.get(...args) ?? null) as T|null,
+      run: async () => ({meta:{changes:Number(statement.run(...args).changes)}})
+    }}, first: async <T>() => (statement.get() ?? null) as T|null,
+    run: async () => ({meta:{changes:Number(statement.run().changes)}})};
+  }};
+  const game = {...scoreboardGame('pre'), id:'123'};
+  const mock = t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'site.api.espn.com') return Response.json({events:[game]});
+    if(url.searchParams.has('series_ticker'))return Response.json(discovery(game.date));
+    return Response.json({events:[{event_ticker:eventTicker,title:'Boston at Philadelphia',markets:[market]}]});
+  });
+  try {
+    const web = await (await worker.fetch(request('/api/markets/scan?provider=kalshi&league=nba&min=50&max=72','POST'),{ASSETS:assets,DB})).json() as any;
+    assert.equal(web.cache.status,'miss');
+    const r = new Request('https://example.test/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'scan_markets',arguments:{provider:'kalshi',league:'nba',min:40,max:45}}})});
+    const rpc = (await (await handleMcp(r,fetch,{DB},true)).json() as any).result;
+    assert.equal(rpc.isError,false);
+    const value = JSON.parse(rpc.content[0].text);
+    assert.equal(value.cache.status,'hit');
+    assert.equal(value.scannedAt,web.scannedAt);
+    assert.deepEqual(value.markets.map((m:any)=>[m.side,m.askCents]),[['NO',42]]);
+    assert.equal(mock.mock.callCount(),5);
+  } finally {sqlite.close();}
+});

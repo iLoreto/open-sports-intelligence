@@ -56,7 +56,7 @@ The Worker uses the existing `open-sports-radar` D1 database to share manual lea
 
 `POST /api/markets/scan?provider=kalshi&min=55&max=70`
 
-This is an explicit, user-initiated operation. The provider and price band are request parameters. The server may reuse a bounded shared snapshot for efficiency; a cache is **not** a background scheduler or a historical archive. Scan freshness, coverage, and provider errors must be represented honestly. `provider=novig` is currently unsupported.
+This is an explicit, user-initiated operation. The provider and price band are request parameters. The server may reuse a bounded shared snapshot for efficiency; a cache is **not** a background scheduler or a historical archive. Scan freshness, coverage, and provider errors must be represented honestly. `provider=novig` is currently unsupported. The authenticated MCP tool `scan_markets` uses the same scanner, with explicit `provider`, `league`, `min`, and `max` arguments. Supported scan leagues: NBA, NFL, NHL, MLB, WNBA, NCAAF, NCAAM, and NCAAV. Soccer and other market types are not yet supported by this scanner; its quotes are game-winner contracts only.
 
 `GET /api/health` reports service health and whether background scanning is enabled.
 
