@@ -1,0 +1,38 @@
+name: Novig Worker contract preview
+on:
+  pull_request:
+    paths:
+      - 'apps/web/worker/novig-contract-preview*'
+      - 'apps/web/scripts/verify-novig-worker-preview.mjs'
+      - '.github/workflows/novig-worker-preview.yml'
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+jobs:
+  worker-preview:
+    if: github.head_ref == 'verification/174-novig-worker-contract' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --experimental-strip-types --test apps/web/worker/novig-contract-preview.test.ts
+      - name: Capture bounded Novig public catalog sample from exact-head preview Worker
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node apps/web/scripts/verify-novig-worker-preview.mjs
+      - name: Store sanitized evidence for implementation review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: novig-worker-contract
+          path: novig-worker-contract.json
+          if-no-files-found: warn
+          retention-days: 7
