@@ -8,6 +8,16 @@ on:
 permissions:
   contents: read
 jobs:
+  direct-ci-read:
+    if: github.head_ref == 'verification/174-novig-worker-contract' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node apps/web/scripts/verify-novig-public.mjs production
   worker-preview:
     if: github.head_ref == 'verification/174-novig-worker-contract' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
