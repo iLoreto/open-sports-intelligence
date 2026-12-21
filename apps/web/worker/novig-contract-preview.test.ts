@@ -5,7 +5,7 @@ const preview='https://deadbeef-open-sports-intelligence.iloreto97.workers.dev/a
 const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 test('preview probe has fixed host, GET-only upstream and sanitized event/market data',async()=>{
  const calls:URL[]=[];
- const response=await verifyNovigWorker(new Request(preview,{method:'POST'}),async(input,init)=>{
+ const response=await verifyNovigWorker(new Request(preview,{method:'POST',body:''}),async(input,init)=>{
   const url=new URL(String(input));calls.push(url);
   assert.equal(url.origin,'https://api.novig.com');
   assert.equal(init?.method,'GET');assert.equal(init?.redirect,'error');assert.deepEqual(init?.headers,{Accept:'application/json'});
@@ -28,6 +28,7 @@ test('production and non-preview hosts cannot run probe; no user-supplied params
   assert.equal((await verifyNovigWorker(new Request(url,{method:'POST'}),never)).status,404);
  assert.equal((await verifyNovigWorker(new Request(preview),never)).status,405);
  assert.equal((await verifyNovigWorker(new Request(preview+'?url=https://evil.invalid',{method:'POST'}),never)).status,400);
+ assert.equal((await verifyNovigWorker(new Request(preview,{method:'POST',body:'x'}),never)).status,400);
 });
 test('provider denial and absence of quote data are blocked, never synthesized',async()=>{
  const r=await verifyNovigWorker(new Request(preview,{method:'POST'}),async()=>new Response(null,{status:403}));
