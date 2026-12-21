@@ -4,6 +4,7 @@ import { tools as moneyPuckTools } from '../../moneypuck-mcp/index.ts';
 // Stateless Streamable HTTP MCP adapter (2025-11-25 and compatible legacy versions).
 // Authenticated read-only sports data. Never proxy caller-supplied URLs, credentials or headers.
 import { espnLeagues as leagues, readEspn, readLimited } from '../../sports-mcp-core/espn-service.ts';
+import { scanMarketQuotes, scanLeagues } from './market-scan.ts';
 const league = { type: 'string', enum: Object.keys(leagues), description: 'ESPN league identifier' };
 const date = { type: 'string', pattern: '^[0-9]{8}$', description: 'Schedule date YYYYMMDD (league-local date)' };
 const id = { type: 'string', pattern: '^[0-9]{1,12}$', description: 'ESPN numeric identifier' };
@@ -22,6 +23,7 @@ const tools = [
   tool('get_injuries', 'Fetch available ESPN league injuries; not a guarantee of complete injury coverage.', { league }, ['league']),
   tool('get_standings', 'Fetch available ESPN league standings.', { league }, ['league']),
   tool('get_team_stats', 'Fetch ESPN team detail and available statistics using a numeric team ID.', { league, teamId: id }, ['league', 'teamId']),
+  tool('scan_markets', 'Manually scan read-only market quotes for the same eight leagues and 12-hour/live horizon as the web scanner. Kalshi supported; Novig currently unavailable. Prices are provider quotes, not independent probabilities. Returns source, scan time, cache age and partial coverage.', { provider: { type: 'string', enum: ['kalshi', 'novig'] }, league: { type: 'string', enum: [...scanLeagues] }, min: { type: 'integer', minimum: 1, maximum: 99 }, max: { type: 'integer', minimum: 1, maximum: 99 } }, ['provider', 'league', 'min', 'max']),
   tool('get_health', 'Describe the MCP service and supported leagues. Does not probe upstream availability.', {}, [])
 ];
 // Every MCP request requires a validated OAuth owner grant. MoneyPuck also
@@ -68,6 +70,19 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
   const schema = definition.inputSchema;
   if (Object.keys(args).some(k => !Object.hasOwn(schema.properties, k)) || schema.required.some(k => !Object.hasOwn(args, k)))
     return result({ error: 'Invalid tool arguments' }, true);
+  if (name === 'scan_markets') {
+    if (typeof args.provider !== 'string' || !['kalshi','novig'].includes(args.provider) ||
+        typeof args.league !== 'string' || !(scanLeagues as readonly string[]).includes(args.league) ||
+        typeof args.min !== 'number' || typeof args.max !== 'number' ||
+        !Number.isInteger(args.min) || !Number.isInteger(args.max) || args.min < 1 || args.max > 99 || args.min > args.max) {
+      return result({ error: 'Specify a supported provider, league and integer price range from 1 to 99 cents.' }, true);
+    }
+    const params = new URLSearchParams({ provider: args.provider, league: args.league, min: String(args.min), max: String(args.max) });
+    const response = await scanMarketQuotes(params, AbortSignal.timeout(90_000), env.DB, fetcher);
+    const data = await response.json() as Record<string, unknown>;
+    const retryAfter = response.headers.get('Retry-After');
+    return result({ ...data, ...(retryAfter !== null ? { retryAfterSeconds: Number(retryAfter) } : {}) }, !response.ok);
+  }
   if (name === 'get_ufcstats_fighter') {
     const response = await getUfcStatsFighter(args,env);
     return result(response.value,!response.ok);
@@ -108,7 +123,7 @@ export async function handleMcp(request: Request, fetcher: typeof fetch = fetch,
     await initializeUfcStatsSchema(env);
     return rpcResult(requestId, { protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
       capabilities: { tools: {} }, serverInfo: { name: 'open-sports-intelligence', version: '0.1.0' },
-      instructions: authorized(env,ownerAuthorized)?'Read-only ESPN and cached MoneyPuck sports research. Credit MoneyPuck.com, report snapshot time and stale status. Historical lines are not confirmed lineups. Never infer missing live stats.':'Read-only ESPN sports research. Report source and retrieval time; never infer missing scores or complete coverage.' });
+      instructions: authorized(env,ownerAuthorized)?'Read-only ESPN, cached MoneyPuck and manual market quote research. Credit MoneyPuck.com, report snapshot time and stale status. Historical lines are not confirmed lineups. Never infer missing live stats.':'Read-only ESPN sports research and manual market quotes. Report source and retrieval time; never infer missing scores or complete coverage.' });
   }
   if (method === 'ping') return rpcResult(requestId, {});
   if (method === 'tools/list') {
