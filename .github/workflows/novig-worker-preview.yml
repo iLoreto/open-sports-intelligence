@@ -7,8 +7,6 @@ on:
       - '.github/workflows/novig-worker-preview.yml'
 permissions:
   contents: read
-  issues: read
-  pull-requests: read
 jobs:
   worker-preview:
     if: github.head_ref == 'verification/174-novig-worker-contract' && github.event.pull_request.head.repo.full_name == github.repository
@@ -22,11 +20,7 @@ jobs:
         with:
           node-version: '24'
       - run: node --experimental-strip-types --test apps/web/worker/novig-contract-preview.test.ts
-      - name: Capture bounded Novig public catalog sample from exact-head preview Worker
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      - name: Capture bounded Novig public catalog sample from version-pinned preview Worker
         run: node apps/web/scripts/verify-novig-worker-preview.mjs
       - name: Store sanitized evidence for implementation review
         if: always()
