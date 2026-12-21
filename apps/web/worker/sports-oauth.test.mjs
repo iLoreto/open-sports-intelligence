@@ -53,8 +53,9 @@ test('missing or wrong owner grant never reaches MoneyPuck service',async()=>{
  const r=await apiHandler(req(),e,{props:{ownerId:6209829},auth:validAuth});
  assert.equal(r.status,200);
  const listed=(await r.json()).result.tools;
- assert.equal(listed.length,21);
- assert.equal(new Set(listed.map(tool=>tool.name)).size,21);
+ assert.equal(listed.length,22);
+ assert.ok(listed.some(tool=>tool.name==='scan_markets'));
+ assert.equal(new Set(listed.map(tool=>tool.name)).size,22);
  assert.deepEqual(listed.filter(tool=>!tool.annotations.readOnlyHint).map(tool=>tool.name),['get_ufcstats_fighter']);
  for(const tool of listed){
   assert.deepEqual(tool._meta.securitySchemes,[{type:'oauth2',scopes:['sports:read']}]);
@@ -64,7 +65,7 @@ test('missing or wrong owner grant never reaches MoneyPuck service',async()=>{
  // Missing private binding may limit the internal listing, but never expose a no-auth scheme.
  const {handleMcp}=await import('./mcp.ts');
  const subset=await handleMcp(req(),fetch,{},true);
- const seven=(await subset.json()).result.tools;assert.equal(seven.length,11);
+ const seven=(await subset.json()).result.tools;assert.equal(seven.length,12);
  for(const tool of seven)assert.deepEqual(tool._meta.securitySchemes,[{type:'oauth2',scopes:['sports:read']}]);
 });
 test('callback refuses mismatched client and unbound state without contacting GitHub',async()=>{
