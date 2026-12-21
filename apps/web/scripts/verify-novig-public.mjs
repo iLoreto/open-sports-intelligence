@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 const hosts = { production: 'https://api.novig.com', paper: 'https://api.paper.novig.com' };
 const maxBytes = 256 * 1024;
 const limit = 5;
+const maxPages = 3;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const object = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const validPrice = v => typeof v === 'string' && /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/.test(v) && Number.isFinite(Number(v));
@@ -31,7 +32,7 @@ async function readBounded(response) {
 
 export function inspectMarketPage(page) {
   if (!object(page) || !Array.isArray(page.items) || page.items.length > limit ||
-      (page.next != null && (typeof page.next !== 'string' || !page.next.length))) {
+      (page.next != null && (typeof page.next !== 'string' || !page.next.length || page.next.length > 2048))) {
     throw new Error('Invalid catalog page');
   }
   let quotes = 0;
@@ -69,20 +70,38 @@ export function inspectMarketPage(page) {
 export async function probeNovig({ environment = 'production', fetcher = fetch } = {}) {
   if (!Object.hasOwn(hosts, environment)) throw new Error('Unsupported environment');
   const url = new URL('/v3/public/catalog/markets', hosts[environment]);
-  // Unfiltered small page: no guessed league or event status values.
+  // Start with the known public catalog query; follow only provider-issued opaque
+  // cursors on the same fixed host. An unquoted first page is not an API failure.
   url.searchParams.set('limit', String(limit));
-  const response = await fetcher(url.toString(), {
-    method: 'GET', headers: { Accept: 'application/json' },
-    redirect: 'error', signal: AbortSignal.timeout(15000)
-  });
-  if (response.status !== 200) throw new Error('Novig HTTP ' + response.status);
-  if (!/^application\/(?:json|[\w.+-]+\+json)(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
-    throw new Error('Expected JSON content type');
+  const endpoint = url.toString();
+  const cursors = new Set();
+  let markets = 0, quoteFields = 0, pages = 0, hasNextPage = false;
+  const deadline = AbortSignal.timeout(45000);
+  for (let i = 0; i < maxPages; i++) {
+    const response = await fetcher(url.toString(), {
+      method: 'GET', headers: { Accept: 'application/json' },
+      redirect: 'error', signal: AbortSignal.any([deadline, AbortSignal.timeout(15000)])
+    });
+    if (response.status !== 200) { await response.body?.cancel(); throw new Error('Novig HTTP ' + response.status); }
+    if (!/^application\/(?:json|[\w.+-]+\+json)(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+      await response.body?.cancel();
+      throw new Error('Expected JSON content type');
+    }
+    const page = await readBounded(response);
+    const result = inspectMarketPage(page);
+    markets += result.markets;
+    quoteFields += result.quoteFields;
+    pages++;
+    hasNextPage = result.hasNextPage;
+    if (quoteFields > 0) return { environment, endpoint, status: 200,
+      retrievedAt: new Date().toISOString(), markets, quoteFields, hasNextPage, pages };
+    if (!hasNextPage) break;
+    if (cursors.has(page.next)) throw new Error('Repeated catalog cursor');
+    cursors.add(page.next);
+    url.searchParams.set('after', page.next);
   }
-  const result = inspectMarketPage(await readBounded(response));
-  if (!result.markets || !result.quoteFields) throw new Error('No quoted markets in bounded sample; price availability unverified');
-  return { environment, endpoint: url.toString(), status: response.status,
-    retrievedAt: new Date().toISOString(), ...result };
+  throw new Error('No quoted markets in bounded sample; price availability unverified (' +
+    pages + ' pages, ' + markets + ' markets)');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
