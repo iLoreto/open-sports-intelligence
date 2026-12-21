@@ -4,6 +4,8 @@ import { BUILD_ID } from './build-info';
 import { MatchupAnalysisComponent } from './matchup-analysis.component';
 import { DeepDiveComponent } from './deep-dive.component';
 type ScanLeague = 'nba' | 'nfl' | 'nhl' | 'mlb' | 'wnba' | 'ncaaf' | 'ncaam' | 'ncaav';
+type SoccerMarketLeague = 'epl' | 'laliga' | 'seriea' | 'champions';
+type MarketScanLeague = ScanLeague | SoccerMarketLeague;
 type Sport = ScanLeague | 'tennis-men' | 'tennis-women';
 interface LeagueOption { id: Sport; label: string; women?: boolean }
 interface Team { id: number | string; full_name: string; abbreviation?: string }
@@ -83,6 +85,7 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
     </section>
     <section class="panel" *ngIf="tab() === 'markets' && !isTennis()"><div class="eyebrow">MANUAL MARKET RESEARCH</div><h2>Market Scanner</h2><p>Select a provider and ask range, then press Scan to retrieve a new market snapshot for the selected league. No scheduled scans or automatic refresh.</p>
       <div class="sports"><button [class.selected]="provider() === 'kalshi'" (click)="chooseProvider('kalshi')">Kalshi</button><button [class.selected]="provider() === 'novig'" (click)="chooseProvider('novig')">Novig</button></div>
+      <label>European soccer<select aria-label="European soccer market league" [value]="soccerMarketLeague() ?? ''" (change)="chooseSoccerMarket($any($event.target).value)"><option value="">Use selected sport</option><option value="epl">Premier League</option><option value="laliga">La Liga</option><option value="seriea">Serie A</option><option value="champions">Champions League</option></select></label>
       <div class="range-header"><strong>Ask price range</strong><strong>{{ minPrice() }}¢ – {{ maxPrice() }}¢</strong></div>
       <div class="range-control" role="group" aria-label="Contract price range">
         <div class="range-values"><label for="min-ask">Minimum: {{ minPrice() }}¢</label><label for="max-ask">Maximum: {{ maxPrice() }}¢</label></div>
@@ -93,7 +96,7 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
         </div>
         <div class="range-scale"><span>1¢</span><span>99¢</span></div>
       </div>
-      <p class="hint">Sports moneyline match markets only. Matches either YES or NO contracts whose current ask is within the inclusive range.</p>
+      <p class="hint">Game-winner markets only. Soccer includes separate regulation-time winner and draw contracts; NO is not necessarily an opposing team win. Matches YES or NO asks in the selected range.</p>
       <p *ngIf="!validPriceRange()" class="error">Enter a valid range between 1¢ and 99¢, with minimum ≤ maximum.</p>
       <p *ngIf="provider() === 'novig'" class="hint">Novig integration is not configured yet.</p>
       <button class="run" [disabled]="scanLoading() || provider() === 'novig' || !validPriceRange()" (click)="scan()">{{ scanLoading() ? 'Scanning…' : 'Scan now →' }}</button>
@@ -108,10 +111,10 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
             <div class="market-result-heading">
               <div class="market-matchup">
                 <strong><span *ngIf="group.lead.gameStatus === 'live'" class="live-indicator" aria-label="Live game">LIVE</span>{{ group.lead.event }}</strong>
-                <button *ngIf="group.lead.espnGameId as gameId" class="analyze" type="button"
-                  [attr.aria-label]="'Analyze ' + group.lead.event" (click)="matchupAnalysis.open(scanLeague(), gameId, group.lead.event)">Analyze</button>
+                <ng-container *ngIf="!soccerMarketLeague()"><button *ngIf="group.lead.espnGameId as gameId" class="analyze" type="button"
+                  [attr.aria-label]="'Analyze ' + group.lead.event" (click)="matchupAnalysis.open(scanLeague(), gameId, group.lead.event)">Analyze</button></ng-container>
                 <button *ngIf="group.lead.espnGameId as gameId" class="analyze deep-dive" type="button"
-                  [attr.aria-label]="'Deep Dive ' + group.lead.event" (click)="deepDive.open(scanLeague(), gameId, group.lead.event)">Deep Dive</button>
+                  [attr.aria-label]="'Deep Dive ' + group.lead.event" (click)="deepDive.open(marketLeague(), gameId, group.lead.event)">Deep Dive</button>
               </div>
               <span class="market-percentage" [attr.aria-label]="'Ask price ' + group.askCents + ' cents'">{{ group.askCents }}¢</span>
             </div>
@@ -190,6 +193,9 @@ export class AppComponent {
   }
   readonly tab = signal<'research' | 'markets'>('research');
   readonly provider = signal<'kalshi' | 'novig'>('kalshi');
+  readonly soccerMarketLeague = signal<SoccerMarketLeague | null>(null);
+  readonly marketLeague = computed<MarketScanLeague | null>(() => this.soccerMarketLeague() ?? this.scanLeague());
+  chooseSoccerMarket(value: string): void { this.soccerMarketLeague.set(['epl','laliga','seriea','champions'].includes(value) ? value as SoccerMarketLeague : null); this.invalidateScan(); }
   readonly minPrice = signal(50); readonly maxPrice = signal(72);
   setMinPrice(value: number): void { if (Number.isInteger(value)) { this.minPrice.set(Math.max(1, Math.min(value, this.maxPrice()))); this.invalidateScan(); } }
   setMaxPrice(value: number): void { if (Number.isInteger(value)) { this.maxPrice.set(Math.min(99, Math.max(value, this.minPrice()))); this.invalidateScan(); } }
@@ -211,10 +217,10 @@ export class AppComponent {
     return [...groups.values()];
   });
   private scanId = 0;
-  chooseTab(value: 'research' | 'markets'): void { this.tab.set(value); this.scanId++; this.scanLoading.set(false); this.scanError.set(''); this.scanResult.set(null); }
+  chooseTab(value: 'research' | 'markets'): void { if (value === 'research') this.soccerMarketLeague.set(null); this.tab.set(value); this.scanId++; this.scanLoading.set(false); this.scanError.set(''); this.scanResult.set(null); }
   chooseProvider(value: 'kalshi' | 'novig'): void { this.provider.set(value); this.scanId++; this.scanLoading.set(false); this.scanError.set(''); this.scanResult.set(null); }
   async scan(): Promise<void> {
-    const league = this.scanLeague();
+    const league = this.marketLeague();
     if (!league || this.provider() !== 'kalshi' || this.scanLoading() || !this.validPriceRange()) return;
     const id = ++this.scanId; this.scanLoading.set(true); this.scanError.set(''); this.scanResult.set(null);
     try {
@@ -253,7 +259,8 @@ export class AppComponent {
   constructor() { void this.loadTeams(); }
   teamName(id: number | string): string { return this.teams().find(t => String(t.id) === String(id))?.full_name ?? 'Team'; }
   chooseSport(value: Sport): void {
-    if (this.sport() === value) return;
+    if (this.sport() === value && !this.soccerMarketLeague()) return;
+    this.soccerMarketLeague.set(null);
     this.requestId++;
     this.invalidateScan();
     this.sport.set(value);
