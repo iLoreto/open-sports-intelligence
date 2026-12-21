@@ -38,7 +38,7 @@ export async function verifyNovigWorker(request: Request, fetcher: typeof fetch 
     const source = host + '/v3/public/' + path + query;
     let status: number | null = null;
     try {
-      const r = await fetcher(source,{method:'GET',headers:{Accept:'application/json'},redirect:'error',signal:AbortSignal.any([deadline,AbortSignal.timeout(12_000)])});
+      const r = await fetcher(source,{method:'GET',headers:{Accept:'application/json'},redirect:'manual',signal:AbortSignal.any([deadline,AbortSignal.timeout(12_000)])});
       status = r.status;
       if (!r.ok) { await r.body?.cancel(); throw new Error('HTTP '+status); }
       if (!/^application\/(?:json|[\w.+-]+\+json)(?:\s*;|$)/i.test(r.headers.get('Content-Type')??'')) {
@@ -48,10 +48,20 @@ export async function verifyNovigWorker(request: Request, fetcher: typeof fetch 
       checks.push({path,query,status,fetchedAt:new Date().toISOString()});
       return value;
     } catch(e) {
-      checks.push({path,query,status,fetchedAt:new Date().toISOString(),error:e instanceof Error?e.name:'UnknownError'});
+      const diagnostic = e instanceof Error ? e.message : '';
+      const kind = status!==null ? 'http_or_schema' : /dns|resolve|ENOTFOUND/i.test(diagnostic) ? 'dns' :
+        /tls|ssl|certificate/i.test(diagnostic) ? 'tls' : /timeout|aborted/i.test(diagnostic) ? 'timeout' :
+        /redirect/i.test(diagnostic) ? 'redirect' : /network|connect|fetch failed/i.test(diagnostic) ? 'network' : 'unclassified';
+      checks.push({path,query,status,fetchedAt:new Date().toISOString(),error:e instanceof Error?e.name:'UnknownError',kind});
       throw new Error('Novig '+path+' unavailable'+(status?' (HTTP '+status+')':''));
     }
   }
+  // Independently compare the known previously-working catalog URL with types/leagues.
+  // The diagnostic never retries a denied request or follows a redirect.
+  try {
+    const catalog = asPage(await get('catalog/markets',new URLSearchParams({limit:'5'})));
+    samples.push({kind:'known_catalog_read',pageCount:(catalog.items as unknown[]).length,partialCoverage:catalog.next!=null});
+  } catch { /* preserve the failed check in the evidence; continue the separate league endpoint */ }
   try {
     const leagueData = await get('types/leagues');
     if (!Array.isArray(leagueData) || leagueData.length>500 ||
