@@ -54,6 +54,7 @@ test('empty and unquoted pages cannot pass live price verification', async () =>
   await assert.rejects(probe(json({ items: [] })), /No quoted markets/);
   const p = page(); p.items[0].outcomes.forEach(o => { delete o.last; delete o.bid; });
   assert.equal(inspectMarketPage(p).quoteFields, 0);
+  delete p.next;
   await assert.rejects(probe(json(p)), /No quoted markets/);
 });
 test('missing or malformed identity, invalid cursor, duplicates and over-limit rejected', () => {
@@ -79,4 +80,32 @@ test('zero and one are valid decimal boundary quotes, absent values stay absent'
   const p = page(); p.items[0].outcomes[0].last = '0'; p.items[0].outcomes[1].last = '1.000';
   delete p.items[0].outcomes[0].bid;
   assert.equal(inspectMarketPage(p).quoteFields, 2);
+});
+
+test('unquoted first page follows the opaque provider cursor and finds real quotes', async () => {
+  const first = page(); first.items[0].outcomes.forEach(o => { delete o.last; delete o.bid; });
+  const calls = [];
+  const result = await probeNovig({ fetcher: async url => {
+    calls.push(url);
+    return json(calls.length === 1 ? first : page());
+  } });
+  assert.equal(calls.length, 2);
+  assert.equal(new URL(calls[1]).searchParams.get('after'), first.next);
+  assert.equal(new URL(calls[1]).origin, 'https://api.novig.com');
+  assert.equal(result.pages, 2);
+  assert.equal(result.quoteFields, 3);
+});
+test('unquoted pagination remains a failure and stops after three pages', async () => {
+  let calls = 0;
+  await assert.rejects(probeNovig({ fetcher: async () => {
+    calls++; return json({items: [], next: 'cursor-' + calls});
+  } }), /No quoted markets.*3 pages/);
+  assert.equal(calls, 3);
+});
+test('repeated cursor is rejected instead of looping', async () => {
+  let calls = 0;
+  await assert.rejects(probeNovig({ fetcher: async () => {
+    calls++; return json({items: [], next: 'same'});
+  } }), /Repeated catalog cursor/);
+  assert.equal(calls, 2);
 });
