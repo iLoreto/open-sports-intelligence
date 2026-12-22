@@ -1,8 +1,10 @@
-import { espnTeamSports } from './matchup-analysis.ts';
+import { espnDeepDiveSports } from './matchup-analysis.ts';
 import { sharedScan, uncachedScan, SCAN_DEADLINE_MS, type ScanSnapshot, type ScanDatabase } from './scan-cache.ts';
 
-export const scanLeagues = ['nba', 'nfl', 'nhl', 'mlb', 'wnba', 'ncaaf', 'ncaam', 'ncaav'] as const;
+export const scanLeagues = ['nba', 'nfl', 'nhl', 'mlb', 'wnba', 'ncaaf', 'ncaam', 'ncaav', 'epl', 'laliga', 'seriea', 'champions'] as const;
 type ScanLeague = (typeof scanLeagues)[number];
+const soccerSeries = { epl:'KXEPLGAME', laliga:'KXLALIGAGAME', seriea:'KXSERIEAGAME', champions:'KXUCLGAME' } as const;
+const isSoccerLeague = (league: ScanLeague): league is keyof typeof soccerSeries => Object.hasOwn(soccerSeries,league);
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 class KalshiRateLimitError extends Error {
   retryAfterSeconds: number;
@@ -28,6 +30,7 @@ export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSig
   const selectedLeague = ((params.get('league') || 'nba').toLowerCase()) as ScanLeague;
   if (!scanLeagues.includes(selectedLeague)) return json({ error: 'Unsupported league filter' }, 400);
   const inferLeague = (event: string, title: string, ticker: string): ScanLeague | null => {
+    for (const [league,series] of Object.entries(soccerSeries)) if (ticker.startsWith(series+'-')) return league as ScanLeague;
     const text = (event + ' ' + title + ' ' + ticker).toLowerCase();
     if (/kxncaawv/.test(text)) return 'ncaav';
     if (/kxwnba|\bwnba\b/.test(text)) return 'wnba';
@@ -45,7 +48,7 @@ export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSig
     const fetchSnapshot = async (scanSignal: AbortSignal): Promise<ScanSnapshot> => {
     // On-demand only. A single D1 snapshot is shared across users and price ranges.
     const endpoint = 'https://external-api.kalshi.com/trade-api/v2';
-    type Quote = { ticker?: string; title?: string; status?: string; yes_bid_dollars?: string; yes_ask_dollars?: string; no_ask_dollars?: string; last_price_dollars?: string; volume_24h_fp?: string };
+    type Quote = { ticker?: string; title?: string; yes_sub_title?: string; rules_primary?: string; rules_secondary?: string; status?: string; yes_bid_dollars?: string; yes_ask_dollars?: string; no_ask_dollars?: string; last_price_dollars?: string; volume_24h_fp?: string };
     type Event = { event_ticker?: string; series_ticker?: string; title?: string; category?: string; markets?: Quote[] };
     const markets: ScanSnapshot['markets'] = [];
     let pagesScanned = 0; let sportsEvents = 0; let nestedMarkets = 0; let quotedMarkets = 0;
@@ -78,18 +81,18 @@ export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSig
     };
     // Use the authoritative scoreboard to limit discovery to the next 12 hours,
     // while retaining games already in progress. Never infer LIVE from kickoff alone.
-    type ScoreTeam = { team?: { displayName?: string; shortDisplayName?: string; name?: string; abbreviation?: string; location?: string } };
+    type ScoreTeam = { team?: { id?: string; displayName?: string; shortDisplayName?: string; name?: string; abbreviation?: string; location?: string } };
     type ScoreGame = { id?: string; date?: string; status?: { type?: { state?: string; completed?: boolean } }; competitions?: { competitors?: ScoreTeam[] }[] };
     const gameSeries: Record<ScanLeague, string> = {
       nba: 'KXNBAGAME', nfl: 'KXNFLGAME', nhl: 'KXNHLGAME', mlb: 'KXMLBGAME',
-      wnba: 'KXWNBAGAME', ncaaf: 'KXNCAAFGAME', ncaam: 'KXNCAAMBGAME', ncaav: 'KXNCAAWVMATCH'
+      wnba: 'KXWNBAGAME', ncaaf: 'KXNCAAFGAME', ncaam: 'KXNCAAMBGAME', ncaav: 'KXNCAAWVMATCH', ...soccerSeries
     };
     const nowMs = Date.now();
     const twelveHours = 12 * 60 * 60 * 1000;
     const day = (offset: number) => new Date(nowMs + offset * 86400000).toISOString().slice(0, 10).replace(/-/g, '');
     const scoreboard = await Promise.all([-1, 0, 1].map(async offset => {
       const response = await fetcher('https://site.api.espn.com/apis/site/v2/sports/' +
-        espnTeamSports[selectedLeague] + '/scoreboard?dates=' + day(offset) + '&limit=200' +
+        espnDeepDiveSports[selectedLeague] + '/scoreboard?dates=' + day(offset) + '&limit=200' +
           (selectedLeague === 'ncaam' ? '&groups=50' : selectedLeague === 'ncaaf' ? '&groups=80' : ''), {
           headers: { Accept: 'application/json' },
           signal: AbortSignal.any([scanSignal, AbortSignal.timeout(13000)])
@@ -99,7 +102,7 @@ export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSig
       if (!Array.isArray(payload.events)) throw new Error('Unexpected ESPN scoreboard response');
       return payload.events;
     }));
-    const normalize = (value: string) => value.toLowerCase().trim()
+    const normalize = (value: string) => value.toLowerCase().trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .replace(/\bst\.?$/, 'state').replace(/^st\.?\s+/, 'saint ')
       .replace(/\bse\s+/, 'southeastern ').replace(/[^a-z0-9]/g, '');
     const gameKey = (game: ScoreGame) => game.id || (game.date || '') + ':' +
@@ -117,6 +120,13 @@ export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSig
     type EventPage = { events?: Event[]; milestones?: Milestone[]; cursor?: string };
     const matchesTeam = (name: string, { team }: ScoreTeam): boolean => {
       const full = team?.displayName || '';
+      if (isSoccerLeague(selectedLeague)) {
+        // Exact normalized aliases only, including provider naming differences
+        // confirmed against ESPN club IDs and Kalshi's regulation-time match pages.
+        const explicit: Record<string,string[]> = { '363':['CFC'], '93':['Bilbao','Athletic Bilbao'], '244':['Real Betis Seville','RBB'] };
+        return [full,team?.location,team?.name,team?.shortDisplayName,team?.abbreviation,...(explicit[team?.id??'']??[])]
+          .some(alias=>!!alias&&normalize(alias)===name);
+      }
       const city = full.split(' ').slice(0, -1).join(' ');
       return [full, city, team?.location, team?.name, team?.shortDisplayName, team?.abbreviation]
         .some(alias => alias && (normalize(alias) === name || (alias.length >= 4 && name.includes(normalize(alias)))));
@@ -226,13 +236,31 @@ export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSig
     const addMarket = (market: Quote, kalshiEvent: Event, game: ScoreGame, mode: 'strict' | 'fallback' = 'strict') => {
       if (!market.ticker || (market.status && !['open', 'active'].includes(market.status))) return;
       const event = kalshiEvent.title || kalshiEvent.event_ticker!;
-      const title = market.title || market.ticker;
-      if (mode === 'strict' ? !isMoneylineMarket(event, title, market.ticker) : !isLeagueOutcomeContract(event, title, market.ticker)) return;
+      let title = market.title || market.ticker;
+      if (isSoccerLeague(selectedLeague)) {
+        if (mode !== 'strict' || !market.ticker.startsWith((kalshiEvent.event_ticker??'')+'-')) return;
+        // Only explicit regulation-time winner/draw contracts. Never equate
+        // NO for one side with another side winning (a draw is possible).
+        const rules = (market.rules_primary??'')+' '+(market.rules_secondary??'');
+        if (!/90\s+minutes/i.test(rules)||!/stoppage\s+time/i.test(rules)||
+            !/(?:does not include|excluding|excludes|not including)\s+extra time\s+(?:or|and)\s+penalt/i.test(rules)) {
+          incomplete = true; return;
+        }
+        if (/\b(advance|advance[sd]|qualify|qualifie[sd]|over|under|handicap|spread|total|both teams|by more|by at least)\b/i.test(title)) return;
+        const label = (market.yes_sub_title || title.replace(/^Will\s+/i,'').replace(/\s+wins?\??$/i,'')).trim();
+        const normalized = normalize(label);
+        const teams = game.competitions?.[0]?.competitors??[];
+        const matches = teams.filter(t=>matchesTeam(normalized,t));
+        if (/^(tie|draw|gameendsinatie|gameendsinadraw)$/.test(normalized)) title = 'Draw · regulation time';
+        else if(matches.length===1) title = (matches[0].team?.displayName||label)+' wins · regulation time';
+        else {incomplete=true;return;}
+      } else if (mode === 'strict' ? !isMoneylineMarket(event, title, market.ticker) : !isLeagueOutcomeContract(event, title, market.ticker)) return;
       if (seen.has(market.ticker)) return;
       seen.add(market.ticker);
       const quotes = [['YES', market.yes_ask_dollars], ['NO', market.no_ask_dollars]] as const;
       for (const [side, ask] of quotes) {
         if (typeof ask !== 'string' || !/^\d+(?:\.\d+)?$/.test(ask)) continue;
+        if (isSoccerLeague(selectedLeague) && (!Number.isFinite(Number(ask)) || Number(ask)<=0 || Number(ask)>=1)) continue;
         quotedMarkets++;
         const cents = Math.round(Number(ask) * 100);
         markets.push({ ticker: market.ticker, event, eventTicker: kalshiEvent.event_ticker, espnGameId: game.id, gameStartAt: game.date,

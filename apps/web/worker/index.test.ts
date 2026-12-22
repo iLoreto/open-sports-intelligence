@@ -1139,7 +1139,7 @@ test('market scanner MCP rejects invalid arguments and unavailable Novig without
   const anonymous = new Request('https://example.test/mcp',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'scan_markets',arguments:args}})});
   assert.equal((await handleMcp(anonymous,fetch,{},false)).status,401);
-  for (const invalid of [{...args,provider:'other'},{...args,league:'epl'},{...args,min:72,max:50},{...args,min:'50'},{...args,min:0},{...args,url:'https://evil.invalid'}]) {
+  for (const invalid of [{...args,provider:'other'},{...args,league:'unknown-soccer'},{...args,min:72,max:50},{...args,min:'50'},{...args,min:0},{...args,url:'https://evil.invalid'}]) {
     const r = await mcpRequest('tools/call',{name:'scan_markets',arguments:invalid});
     assert.equal((await r.json() as any).result.isError,true);
   }
@@ -1184,4 +1184,38 @@ test('web and MCP market scan reuse the same D1 snapshot across different ranges
     assert.deepEqual(value.markets.map((m:any)=>[m.side,m.askCents]),[['NO',42]]);
     assert.equal(mock.mock.callCount(),5);
   } finally {sqlite.close();}
+});
+
+test('soccer regulation winner/draw scanner matches ESPN club aliases and excludes advancement',async t=>{
+ const start=new Date(Date.now()+3600000).toISOString(),ticker='KXLALIGAGAME-FIXTURE';
+ const game={id:'654',date:start,status:{type:{state:'pre',completed:false}},competitions:[{competitors:[
+   {team:{id:'93',displayName:'Athletic Club',abbreviation:'ATH'}},
+   {team:{id:'244',displayName:'Real Betis',abbreviation:'BET'}}
+ ]}]};
+ const rule='Resolves Yes after 90 minutes plus stoppage time (does not include extra time or penalties).';
+ const offer=(suffix:string,label:string,overrides:Record<string,unknown>={})=>({ticker:ticker+'-'+suffix,title:label,yes_sub_title:label,status:'active',rules_primary:rule,yes_ask_dollars:'0.56',no_ask_dollars:'0.45',...overrides});
+ const call=t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL)=>{
+  const url=new URL(String(input));if(url.hostname==='site.api.espn.com'){assert.match(url.pathname,/soccer\/esp\.1\/scoreboard/);return Response.json({events:[game]});}
+  if(url.searchParams.has('series_ticker')){
+   assert.equal(url.searchParams.get('series_ticker'),'KXLALIGAGAME');
+   return Response.json({events:[{event_ticker:ticker,title:'Bilbao vs Real Betis Seville'}],milestones:[{primary_event_tickers:[ticker],start_date:start}],cursor:''});
+  }
+  assert.equal(url.searchParams.get('tickers'),ticker);
+  return Response.json({events:[{event_ticker:ticker,title:'Bilbao vs Real Betis Seville',markets:[
+    offer('ATH','Bilbao'),offer('BET','Real Betis'),offer('TIE','Tie'),
+    offer('ADV','Bilbao advances',{rules_primary:'Includes extra time and penalties.'}),
+    offer('TOTAL','Over 2.5'),offer('MISSING','Real Betis',{rules_primary:''})
+  ]}]});
+ });
+ const response=await worker.fetch(request('/api/markets/scan?provider=kalshi&league=laliga&min=1&max=99','POST'),{ASSETS:assets});
+ assert.equal(response.status,200);
+ const web=await response.json() as any;
+ assert.equal(web.scheduledGames,1);
+ assert.equal(web.partialCoverage,true);
+ assert.equal(web.markets.length,6);
+ assert.deepEqual(new Set(web.markets.map((m:any)=>m.title)),new Set(['Athletic Club wins · regulation time','Real Betis wins · regulation time','Draw · regulation time']));
+ assert.ok(web.markets.every((m:any)=>m.espnGameId==='654'));
+ const r=await mcpRequest('tools/call',{name:'scan_markets',arguments:{provider:'kalshi',league:'laliga',min:1,max:99}});
+ const rpc=(await r.json() as any).result;assert.equal(rpc.isError,false);
+ const data=JSON.parse(rpc.content[0].text);assert.deepEqual(data.markets,web.markets);assert.equal(call.mock.callCount(),10);
 });
