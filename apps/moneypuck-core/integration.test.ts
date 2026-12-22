@@ -415,6 +415,53 @@ test('harvest checkpoints capture failing provider stage, preserve snapshot and 
  assert.deepEqual(diagnostic.checkpoint,status);
  assert.doesNotMatch(JSON.stringify(diagnostic),/PRIVATE BODY/);
 });
+test('provider transport failure categories are precise, bounded and never follow redirects or retry',async t=>{
+ const {checkpointKey}=await import('../moneypuck-harvester/index.ts');
+ const {diagnoseHarvest}=await import('../moneypuck-harvester/seed.ts');
+ const log=t.mock.method(console,'error',()=>{});
+ const cases=[
+  {code:'provider_redirect',status:302,fetch:async()=>new Response(null,{status:302,headers:{Location:'https://private.example/SECRET'}})},
+  {code:'provider_fetch',fetch:async()=>{throw new TypeError('SECRET network details');}},
+  {code:'timeout',fetch:async()=>{throw new DOMException('SECRET timeout details','TimeoutError');}},
+  {code:'provider_body_missing',fetch:async()=>new Response(null,{status:200})},
+  {code:'provider_stream',fetch:async()=>new Response(new ReadableStream({start(controller){controller.error(new Error('SECRET stream details'));}}))},
+  {code:'timeout',fetch:async()=>new Response(new ReadableStream({start(controller){controller.error(new DOMException('SECRET stream timeout','TimeoutError'));}}))}
+ ] as const;
+ for(const scenario of cases){
+  const {bucket,data}=memoryBucket();
+  await harvest(bucket,fixtureFetch([]),now,'offline-import');
+  const before=data.get(manifestKey),eligible=new Date(+now+86400000);
+  let calls=0;
+  const fetcher:typeof fetch=async(input,init)=>{
+   calls++;assert.ok(String(input).endsWith('/teams.csv'));
+   assert.equal(init?.redirect,'manual');assert.ok(init?.signal);
+   return scenario.fetch();
+  };
+  await assert.rejects(harvestIfDue(bucket,fetcher,eligible),error=>{
+   assert.ok(error instanceof Error);assert.ok(error.message.includes(scenario.code));assert.doesNotMatch(error.message,/SECRET/);return true;
+  });
+  assert.equal(calls,1);assert.equal(data.get(manifestKey),before);
+  assert.equal(await harvestIfDue(bucket,fetcher,new Date(+eligible+1000)),null);assert.equal(calls,1);
+  const status=JSON.parse(data.get(checkpointKey)!);
+  assert.deepEqual(status,{version:1,attemptedAt:eligible.toISOString(),state:'failed',phase:'fetch',dataset:'teams',errorCode:scenario.code,...('status' in scenario?{httpStatus:scenario.status}:{})});
+  const diagnostics=await diagnoseHarvest(bucket,async()=>['0 12 * * *'],eligible);
+  assert.deepEqual(diagnostics.checkpoint,status);
+  assert.doesNotMatch(JSON.stringify(diagnostics),/SECRET/);
+ }
+ assert.equal(log.mock.callCount(),cases.length);
+ assert.doesNotMatch(JSON.stringify(log.mock.calls.map(call=>call.arguments)),/SECRET/);
+});
+test('read-only diagnostics keep legacy transport error markers and reject invalid redirect status',async()=>{
+ const {checkpointKey}=await import('../moneypuck-harvester/index.ts');
+ const {diagnoseHarvest}=await import('../moneypuck-harvester/seed.ts');
+ const {bucket,data}=memoryBucket();await harvest(bucket,fixtureFetch([]),now,'offline-import');
+ data.set(attemptKey,JSON.stringify({attemptedAt:now.toISOString()}));
+ const checkpoint={version:1,attemptedAt:now.toISOString(),state:'failed',phase:'fetch',dataset:'teams'};
+ data.set(checkpointKey,JSON.stringify({...checkpoint,errorCode:'provider_fetch_or_stream'}));
+ assert.deepEqual((await diagnoseHarvest(bucket,async()=>[],now)).checkpoint,{...checkpoint,errorCode:'provider_fetch_or_stream'});
+ data.set(checkpointKey,JSON.stringify({...checkpoint,errorCode:'provider_redirect',httpStatus:200}));
+ assert.equal((await diagnoseHarvest(bucket,async()=>[],now)).checkpoint.state,'invalid');
+});
 test('harvest records validation, R2 write and publication outcomes without retry',async()=>{
  const {checkpointKey}=await import('../moneypuck-harvester/index.ts');
  for(const mode of ['validation','write','publish','success'] as const){
