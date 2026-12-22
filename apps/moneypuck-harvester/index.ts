@@ -5,15 +5,30 @@ export const attemptKey='last-attempt.json';
 export const checkpointKey='last-harvest-status.json';
 export const phases=['starting','fetch','validate','write-csv','write-json','publish','published'] as const;
 export type HarvestPhase=typeof phases[number];
-export type HarvestCheckpoint={version:1;attemptedAt:string;state:'running'|'failed'|'published';phase:HarvestPhase;dataset:Kind|null;errorCode?:string;httpStatus?:number};
+export const harvestErrorCodes=['provider_http','provider_redirect','provider_fetch','provider_stream','provider_body_missing','csv_oversize','timeout','provider_fetch_or_stream','csv_validation','storage_write','harvest_failed'] as const;
+type HarvestErrorCode=typeof harvestErrorCodes[number];
+export type HarvestCheckpoint={version:1;attemptedAt:string;state:'running'|'failed'|'published';phase:HarvestPhase;dataset:Kind|null;errorCode?:HarvestErrorCode;httpStatus?:number};
 type Progress=(phase:HarvestPhase,dataset:Kind|null)=>Promise<void>;
 class ProviderHttpError extends Error{
   readonly status:number;
   constructor(status:number){super('MoneyPuck HTTP '+status);this.status=status;}
 }
 class CsvLimitError extends Error{}
-function failureCode(error:unknown,phase:HarvestPhase){
+class ProviderTransportError extends Error{
+  readonly code:'provider_redirect'|'provider_fetch'|'provider_stream'|'provider_body_missing'|'timeout';
+  readonly httpStatus?:number;
+  constructor(code:ProviderTransportError['code'],httpStatus?:number){
+    super('MoneyPuck '+code+(httpStatus===undefined?'':' HTTP '+httpStatus));
+    this.code=code;
+    this.httpStatus=httpStatus;
+  }
+}
+function isTimeout(error:unknown,signal:AbortSignal){
+  return signal.aborted||(error instanceof Error&&error.name==='TimeoutError');
+}
+function failureCode(error:unknown,phase:HarvestPhase):Pick<HarvestCheckpoint,'errorCode'|'httpStatus'>{
   if(error instanceof ProviderHttpError)return {errorCode:'provider_http',httpStatus:error.status};
+  if(error instanceof ProviderTransportError)return {errorCode:error.code,...(error.httpStatus===undefined?{}:{httpStatus:error.httpStatus})};
   if(error instanceof CsvLimitError)return {errorCode:'csv_oversize'};
   if(error instanceof Error&&error.name==='TimeoutError')return {errorCode:'timeout'};
   return {errorCode:phase==='fetch'?'provider_fetch_or_stream':phase==='validate'?'csv_validation':phase==='publish'||phase==='write-csv'||phase==='write-json'?'storage_write':'harvest_failed'};
@@ -22,10 +37,28 @@ function failureCode(error:unknown,phase:HarvestPhase){
 const interval=24*3600000;
 const maxBytes=20*1024*1024;
 async function boundedCsv(response:Response):Promise<string>{
+  // Manual redirect handling is fail-closed: observe the status, never follow
+  // a Location header or make a second request.
+  if(response.status>=300&&response.status<400)throw new ProviderTransportError('provider_redirect',response.status);
   if(!response.ok)throw new ProviderHttpError(response.status);
-  if(!response.body)throw Error('MoneyPuck response body missing');
+  if(!response.body)throw new ProviderTransportError('provider_body_missing');
   const reader=response.body.getReader(),decoder=new TextDecoder();let bytes=0,text='';
   try{for(;;){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>maxBytes){await reader.cancel().catch(()=>{});throw new CsvLimitError('CSV exceeds size limit');}text+=decoder.decode(value,{stream:true});}return text+decoder.decode();}finally{reader.releaseLock();}
+}
+async function downloadCsv(source:string,fetcher:typeof fetch):Promise<string>{
+  const signal=AbortSignal.timeout(30000);
+  let response:Response;
+  try{
+    response=await fetcher(source,{headers:{Accept:'text/csv'},redirect:'manual',signal});
+  }catch(error){
+    // Never persist provider exception text, causes, response headers or bodies.
+    throw new ProviderTransportError(isTimeout(error,signal)?'timeout':'provider_fetch');
+  }
+  try{return await boundedCsv(response);}
+  catch(error){
+    if(error instanceof ProviderHttpError||error instanceof ProviderTransportError||error instanceof CsvLimitError)throw error;
+    throw new ProviderTransportError(isTimeout(error,signal)?'timeout':'provider_stream');
+  }
 }
 export async function harvest(bucket:WriteBucket,fetcher:typeof fetch=fetch,now=new Date(),origin?:Manifest['origin'],progress?:Progress):Promise<Manifest>{
   const season=seasonFor(now),prefix='snapshots/'+season+'/'+crypto.randomUUID();
@@ -33,7 +66,7 @@ export async function harvest(bucket:WriteBucket,fetcher:typeof fetch=fetch,now=
   for(const kind of kinds){
     const source=sourceUrl(season,kind);
     await progress?.('fetch',kind);
-    const csv=await boundedCsv(await fetcher(source,{headers:{Accept:'text/csv'},redirect:'error',signal:AbortSignal.timeout(30000)}));
+    const csv=await downloadCsv(source,fetcher);
     await progress?.('validate',kind);
     let rows;
     try{rows=projectCsv(csv,kind);}catch(error){throw Error('MoneyPuck '+kind+'.csv validation failed: '+(error instanceof Error?error.message:'unknown error'));}
@@ -85,8 +118,12 @@ export async function harvestIfDue(bucket:WriteBucket,fetcher:typeof fetch=fetch
     phase='published';dataset=null;await save('published');
     return manifest;
   }catch(error){
-    await save('failed',failureCode(error,phase));
-    throw error; // retain real invocation failure and do not retry provider
+    const details=failureCode(error,phase);
+    await save('failed',details);
+    // The same bounded diagnostic is available in Workers Logs even if R2
+    // checkpoint persistence fails. Do not throw raw provider/storage text.
+    console.error('MoneyPuck harvest failed',{attemptedAt,phase,dataset,...details});
+    throw Error('MoneyPuck harvest failed: '+details.errorCode+(details.httpStatus===undefined?'':' HTTP '+details.httpStatus)); // invocation fails; no retry
   }
 }
 export default {

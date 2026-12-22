@@ -1,4 +1,4 @@
-import { harvest, harvestIfDue, attemptKey, checkpointKey, phases, type HarvestCheckpoint } from './index.ts';
+import { harvest, harvestIfDue, attemptKey, checkpointKey, phases, harvestErrorCodes, type HarvestCheckpoint } from './index.ts';
 import { readManifest, manifestKey, kinds, sourceUrl, seasonFor, parseCsv, projectCsv, metadata, type ReadBucket, type WriteBucket } from '../moneypuck-core/data.ts';
 
 // Only an empty bucket may initiate a seed. The caller must prove that no
@@ -114,13 +114,13 @@ export async function diagnoseHarvest(bucket:ReadBucket,readCronSchedules:()=>Pr
     let value:Partial<HarvestCheckpoint>|undefined;
     try{const parsed=JSON.parse(raw);if(parsed&&typeof parsed==='object')value=parsed;}catch{}
     const datasetPhase=value&&['fetch','validate','write-csv','write-json'].includes(String(value.phase));
-    const errorCodes=['provider_http','csv_oversize','timeout','provider_fetch_or_stream','csv_validation','storage_write','harvest_failed'];
     const valid=value?.version===1&&validTimestamp(value.attemptedAt)&&Date.parse(value.attemptedAt)<=+now&&
       ['running','failed','published'].includes(String(value.state))&&phases.includes(value.phase as HarvestCheckpoint['phase'])&&
       (datasetPhase?kinds.includes(value.dataset as typeof kinds[number]):value.dataset===null)&&
       (value.state==='published'?value.phase==='published':value.phase!=='published')&&
-      (value.state==='failed'?errorCodes.includes(String(value.errorCode)):value.errorCode===undefined)&&
-      (value.errorCode==='provider_http'?Number.isInteger(value.httpStatus)&&Number(value.httpStatus)>=100&&Number(value.httpStatus)<=599:value.httpStatus===undefined);
+      (value.state==='failed'?harvestErrorCodes.some(code=>code===value.errorCode):value.errorCode===undefined)&&
+      (value.errorCode==='provider_redirect'?Number.isInteger(value.httpStatus)&&Number(value.httpStatus)>=300&&Number(value.httpStatus)<400:
+        value.errorCode==='provider_http'?Number.isInteger(value.httpStatus)&&Number(value.httpStatus)>=100&&Number(value.httpStatus)<=599:value.httpStatus===undefined);
     if(!valid)checkpoint={state:'invalid'};
     else if(!attemptedAt||Date.parse(value!.attemptedAt!)!==Date.parse(attemptedAt))checkpoint={state:'older-attempt'};
     else{
