@@ -1,8 +1,10 @@
+import type { NovigQuote, UnavailableNovigQuote } from './novig-scan.ts';
 export const SNAPSHOT_TTL_MS = 10 * 60_000;
 const PARTIAL_SNAPSHOT_TTL_MS = 60_000;
 export const LEASE_MS = 120_000;
 // R2: stop all upstream work before a lease can expire; leave room for D1 commit.
 export const SCAN_DEADLINE_MS = 90_000;
+export const NOVIG_SCAN_KEY = 'novig:sports:open:v1';
 export const SCAN_KEY = 'kalshi:sports:open:v2';
 
 export interface D1Statement {
@@ -12,15 +14,15 @@ export interface D1Statement {
 }
 export interface ScanDatabase { prepare(sql: string): D1Statement }
 export interface CachedMarket {
-  ticker: string; event: string; eventTicker?: string; espnGameId?: string; title: string; gameStatus?: 'live' | 'upcoming'; gameStartAt?: string; side: 'YES' | 'NO'; askCents: number;
+  ticker: string; event: string; eventTicker?: string; espnGameId?: string; title: string; gameStatus?: 'live' | 'upcoming'; gameStartAt?: string; side: 'YES' | 'NO' | 'HOME' | 'AWAY'; askCents: number;
   yesBid: string | null; yesAsk: string | null; noAsk: string | null;
-  last: string | null; volume24h: string | null;
+  last: string | null; volume24h: string | null; novigQuote?: NovigQuote;
 }
 export interface ScanSnapshot {
   source: string; provider: string; scannedAt: string;
   scheduledGames?: number; sportsEvents: number; pagesScanned: number; nestedMarkets: number;
   quotedMarkets: number; fetchedMarkets: number; partialCoverage: boolean;
-  marketPagesScanned?: number; rateLimited?: boolean;
+  marketPagesScanned?: number; rateLimited?: boolean; retryAfterSeconds?: number; unavailableQuotes?: UnavailableNovigQuote[];
   note: string; markets: CachedMarket[];
 }
 interface Row { snapshot: string | null; captured_at: number | null; expires_at: number | null; lease_until: number | null }
@@ -30,11 +32,13 @@ export interface ScanOutput extends ScanSnapshot {
 }
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 function snapshotTtlMs(snapshot: ScanSnapshot): number {
+  if (snapshot.provider === 'novig') return Math.max(60, snapshot.retryAfterSeconds ?? 60) * 1000;
   return snapshot.partialCoverage || snapshot.rateLimited ? PARTIAL_SNAPSHOT_TTL_MS : SNAPSHOT_TTL_MS;
 }
 function filter(snapshot: ScanSnapshot, min: number, max: number, status: ScanOutput['cache']['status'], now: number): ScanOutput {
   const ageSeconds = Math.max(0, Math.floor((now - Date.parse(snapshot.scannedAt)) / 1000));
-  return { ...snapshot, min, max, markets: snapshot.markets.filter(m => m.askCents >= min && m.askCents <= max),
+  const expired = snapshot.provider === 'novig' && !snapshot.rateLimited && ageSeconds >= 60;
+  return { ...snapshot, ...(expired ? {partialCoverage:true, note:'Novig quote snapshot expired; retry for fresh quotes.', quotedMarkets:0, unavailableQuotes:[]} : {}), min, max, markets: (expired ? [] : snapshot.markets).filter(m => m.askCents >= min && m.askCents <= max),
     cache: { status, ttlSeconds: snapshotTtlMs(snapshot) / 1000, ageSeconds } };
 }
 async function read(db: ScanDatabase, key = SCAN_KEY): Promise<Row | null> {
@@ -42,8 +46,9 @@ async function read(db: ScanDatabase, key = SCAN_KEY): Promise<Row | null> {
 }
 /** A single provider snapshot serves every price range; the SQL lease serializes concurrent Workers. */
 export async function sharedScan(db: ScanDatabase, min: number, max: number, fetchSnapshot: (signal: AbortSignal) => Promise<ScanSnapshot>,
-  options: { now?: () => number; wait?: (ms: number) => Promise<void>; token?: string; maxWaits?: number; scope?: string } = {}): Promise<ScanOutput> {
-  const key = options.scope ? SCAN_KEY + ':' + options.scope : SCAN_KEY;
+  options: { now?: () => number; wait?: (ms: number) => Promise<void>; token?: string; maxWaits?: number; scope?: string; provider?: 'kalshi' | 'novig' } = {}): Promise<ScanOutput> {
+  const prefix = options.provider === 'novig' ? NOVIG_SCAN_KEY : SCAN_KEY;
+  const key = options.scope ? prefix + ':' + options.scope : prefix;
   const now = options.now ?? Date.now;
   const wait = options.wait ?? sleep;
   const token = options.token ?? crypto.randomUUID();
@@ -96,3 +101,4 @@ export async function sharedScan(db: ScanDatabase, min: number, max: number, fet
 export function uncachedScan(snapshot: ScanSnapshot, min: number, max: number): ScanOutput {
   return filter(snapshot, min, max, 'unavailable', Date.now());
 }
+

@@ -12,8 +12,8 @@ interface Team { id: number | string; full_name: string; abbreviation?: string }
 interface Stats { games: number; wins: number; losses: number; ties?: number; pointsFor: number | null; pointsAgainst: number | null; recent: { date: string; scored: number; allowed: number; win: boolean }[] }
 interface NhlXgTeam { abbreviation: string; games: number; xgShare: number; xgf60: number; xga60: number; xgd60: number; highDangerFor: number; highDangerAgainst: number }
 interface NhlXgComparison { source: string; fetchedAt: string; season: number; left: NhlXgTeam; right: NhlXgTeam; note: string; attribution: string }
-interface Market { eventTicker?: string; espnGameId?: string; gameStatus?: 'live' | 'upcoming' | 'final'; gameStartAt?: string; ticker: string; event: string; title: string; side: 'YES' | 'NO'; askCents: number; yesBid: string | null; yesAsk: string | null; noAsk: string | null; last: string | null; volume24h: string | null }
-interface ScanResult { source: string; scannedAt: string; markets: Market[]; partialCoverage: boolean; note: string; pagesScanned: number; sportsEvents: number; scheduledGames?: number }
+interface Market { novigQuote?: { outcomeSide: 'HOME' | 'AWAY'; bid: string | null; opposingBid: string; ask: string; askQuantity: number; last: string | null; allTimeVolume: number | null; openInterest: number | null; voids: string }; eventTicker?: string; espnGameId?: string; gameStatus?: 'live' | 'upcoming' | 'final'; gameStartAt?: string; ticker: string; event: string; title: string; side: 'YES' | 'NO' | 'HOME' | 'AWAY'; askCents: number; yesBid: string | null; yesAsk: string | null; noAsk: string | null; last: string | null; volume24h: string | null }
+interface ScanResult { source: string; scannedAt: string; markets: Market[]; partialCoverage: boolean; note: string; pagesScanned: number; sportsEvents: number; scheduledGames?: number; unavailableQuotes?: {reason: string}[]; cache?: {status: string; ageSeconds: number} }
 interface Comparison { source: string; fetchedAt: string; sample: number; left: Stats; right: Stats; partial: boolean; note: string; h2h?: { games: number; leftWins: number; rightWins: number; ties: number; meetings: { date: string; leftScore: number; rightScore: number }[] }; metricProfile?: { unit: string; available: string[]; unavailable: string[] } }
 const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
   kxnbagame: 'nba-game',
@@ -96,17 +96,17 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
         </div>
         <div class="range-scale"><span>1¢</span><span>99¢</span></div>
       </div>
-      <p class="hint">Game-winner markets only. Soccer includes separate regulation-time winner and draw contracts; NO is not necessarily an opposing team win. Matches YES or NO asks in the selected range.</p>
+      <p class="hint">Game-winner markets only. Soccer includes separate regulation-time winner and draw contracts; NO is not necessarily an opposing team win. Matches provider asks in the selected range.</p>
       <p *ngIf="!validPriceRange()" class="error">Enter a valid range between 1¢ and 99¢, with minimum ≤ maximum.</p>
-      <p *ngIf="provider() === 'novig'" class="hint">Novig integration is not configured yet.</p>
-      <button class="run" [disabled]="scanLoading() || provider() === 'novig' || !validPriceRange()" (click)="scan()">{{ scanLoading() ? 'Scanning…' : 'Scan now →' }}</button>
+      <p *ngIf="provider() === 'novig'" class="hint">{{ marketLeague() === 'nba' ? 'Novig NBA full-game winner quotes only. Asks exclude fees.' : 'Novig is not yet verified for this league.' }}</p>
+      <button class="run" [disabled]="scanLoading() || (provider() === 'novig' && marketLeague() !== 'nba') || !validPriceRange()" (click)="scan()">{{ scanLoading() ? 'Scanning…' : 'Scan now →' }}</button>
       <p *ngIf="scanError()" class="error">{{ scanError() }}</p>
       <ng-container *ngIf="scanResult() as result">
         <p *ngIf="result.scheduledGames === 0; else scanDetails" class="hint" role="status">
-          ESPN lists no live games or games starting in the next 12 hours for this league. Kalshi was skipped.
+          ESPN lists no live games or games starting in the next 12 hours for this league. The provider was skipped.
         </p>
         <ng-template #scanDetails>
-          <p class="meta">{{ result.source }} · {{ result.scannedAt | date:'medium' }} · {{ result.markets.length }} matching offers · {{ result.sportsEvents }} matched games<span *ngIf="result.scheduledGames !== undefined"> of {{ result.scheduledGames }} on the ESPN schedule</span></p><p *ngIf="result.markets.length === 0" class="error">No matching contracts in the scanned portion. {{ result.partialCoverage ? 'Coverage is incomplete; this is NOT a full-book no-match result.' : 'Try widening the price range.' }}</p><p class="hint">{{ result.note }} <strong *ngIf="result.partialCoverage">Coverage is incomplete.</strong></p>
+          <p class="meta">{{ result.source }} · {{ result.scannedAt | date:'medium' }} · {{ result.markets.length }} matching offers · {{ result.sportsEvents }} matched games<span *ngIf="result.scheduledGames !== undefined"> of {{ result.scheduledGames }} on the ESPN schedule</span></p><p *ngIf="result.markets.length === 0" class="error">No matching contracts in the scanned portion. {{ result.partialCoverage ? 'Coverage is incomplete; this is NOT a full-book no-match result.' : 'Try widening the price range.' }}</p><p class="hint">{{ result.note }} <span *ngIf="result.cache as cache">Snapshot age: {{ cache.ageSeconds }}s ({{ cache.status }}). </span><span *ngIf="result.unavailableQuotes?.length">{{ result.unavailableQuotes?.length }} outcome asks unavailable. </span><strong *ngIf="result.partialCoverage">Coverage is incomplete.</strong></p>
           <article *ngFor="let group of marketGroups()" class="stats market-result">
             <div class="market-result-heading">
               <div class="market-matchup">
@@ -120,10 +120,10 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
             </div>
             <p *ngIf="group.lead.gameStartAt">{{ group.lead.gameStartAt | date:'short' }}</p>
             <div class="market-offers">
-              <a *ngFor="let offer of group.offers" class="market-offer" [href]="marketUrl(offer)" target="_blank" rel="noopener noreferrer">
-                <strong>{{ offer.side }}</strong> · {{ offer.title }} ↗
+              <a *ngFor="let offer of group.offers" class="market-offer" [attr.href]="offer.novigQuote ? null : marketUrl(offer)" target="_blank" rel="noopener noreferrer">
+                <strong>{{ offer.novigQuote?.outcomeSide ?? offer.side }}</strong> · {{ offer.title }}{{ offer.novigQuote ? '' : ' ↗' }}
                 <span class="meta">{{ offer.ticker }}</span>
-                <span class="meta">YES bid {{ offer.yesBid ?? '—' }} · YES ask {{ offer.yesAsk ?? '—' }} · NO ask {{ offer.noAsk ?? '—' }} · Last {{ offer.last ?? '—' }} · 24h volume {{ offer.volume24h ?? '—' }}</span>
+                <span *ngIf="offer.novigQuote as quote; else kalshiQuote" class="meta">Bid {{ quote.bid ?? '—' }} · Ask {{ quote.ask }} · Ask quantity {{ quote.askQuantity }} · Last {{ quote.last ?? '—' }} · All-time volume {{ quote.allTimeVolume ?? '—' }} · Open interest {{ quote.openInterest ?? '—' }} · Void {{ quote.voids }}</span><ng-template #kalshiQuote><span class="meta">YES bid {{ offer.yesBid ?? '—' }} · YES ask {{ offer.yesAsk ?? '—' }} · NO ask {{ offer.noAsk ?? '—' }} · Last {{ offer.last ?? '—' }} · 24h volume {{ offer.volume24h ?? '—' }}</span></ng-template>
               </a>
             </div>
           </article>
@@ -206,7 +206,7 @@ export class AppComponent {
     const groups = new Map<string, { lead: Market; askCents: number; offers: Market[] }>();
     for (const offer of this.scanResult()?.markets ?? []) {
       const game = offer.eventTicker ?? (offer.gameStartAt ? JSON.stringify([offer.event, offer.gameStartAt]) : offer.ticker);
-      const rawAsk = offer.side === 'YES' ? offer.yesAsk : offer.noAsk;
+      const rawAsk = offer.novigQuote?.ask ?? (offer.side === 'YES' ? offer.yesAsk : offer.noAsk);
       const exactCents = rawAsk ? Number(rawAsk) * 100 : NaN;
       const askCents = Number.isFinite(exactCents) ? Number(exactCents.toFixed(4)) : offer.askCents;
       const key = game + ':' + askCents;
@@ -221,13 +221,14 @@ export class AppComponent {
   chooseProvider(value: 'kalshi' | 'novig'): void { this.provider.set(value); this.scanId++; this.scanLoading.set(false); this.scanError.set(''); this.scanResult.set(null); }
   async scan(): Promise<void> {
     const league = this.marketLeague();
-    if (!league || this.provider() !== 'kalshi' || this.scanLoading() || !this.validPriceRange()) return;
+    const provider = this.provider();
+    if (!league || (provider === 'novig' && league !== 'nba') || this.scanLoading() || !this.validPriceRange()) return;
     const id = ++this.scanId; this.scanLoading.set(true); this.scanError.set(''); this.scanResult.set(null);
     try {
-      const response = await fetch('/api/markets/scan?provider=kalshi&league=' + encodeURIComponent(league) + '&min=' + this.minPrice() + '&max=' + this.maxPrice(), { method: 'POST', cache: 'no-store' });
+      const response = await fetch('/api/markets/scan?provider=' + provider + '&league=' + encodeURIComponent(league) + '&min=' + this.minPrice() + '&max=' + this.maxPrice(), { method: 'POST', cache: 'no-store' });
       const body = await response.json() as ScanResult & { error?: string };
       if (!response.ok) throw new Error(body.error || 'Market scan unavailable');
-      if (id === this.scanId && this.tab() === 'markets' && this.provider() === 'kalshi') this.scanResult.set(body);
+      if (id === this.scanId && this.tab() === 'markets' && this.provider() === provider) this.scanResult.set(body);
     } catch(e) { if (id === this.scanId) this.scanError.set(e instanceof Error ? e.message : 'Scan unavailable'); }
     finally { if (id === this.scanId) this.scanLoading.set(false); }
   }
@@ -312,3 +313,4 @@ export class AppComponent {
     finally { if (id === this.requestId) this.loading.set(false); }
   }
 }
+
