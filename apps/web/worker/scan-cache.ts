@@ -5,6 +5,7 @@ export const LEASE_MS = 120_000;
 // R2: stop all upstream work before a lease can expire; leave room for D1 commit.
 export const SCAN_DEADLINE_MS = 90_000;
 export const NOVIG_SCAN_KEY = 'novig:sports:open:v1';
+export const NOVIG_COOLDOWN_KEY = 'novig:public:cooldown:v1';
 export const SCAN_KEY = 'kalshi:sports:open:v2';
 
 export interface D1Statement {
@@ -44,6 +45,16 @@ function filter(snapshot: ScanSnapshot, min: number, max: number, status: ScanOu
 async function read(db: ScanDatabase, key = SCAN_KEY): Promise<Row | null> {
   return db.prepare('SELECT snapshot, captured_at, expires_at, lease_until FROM scan_cache WHERE cache_key = ?').bind(key).first<Row>();
 }
+// A 429 on Novig's public catalog applies conservatively across the two
+// league caches. A cooldown stores no offers and cannot contaminate Kalshi.
+async function novigCooldown(db: ScanDatabase, min: number, max: number, now: number): Promise<ScanOutput | null> {
+  const row = await read(db, NOVIG_COOLDOWN_KEY);
+  if (!row?.snapshot || (row.expires_at ?? 0) <= now) return null;
+  const snapshot = JSON.parse(row.snapshot) as ScanSnapshot;
+  if (snapshot.provider !== 'novig' || !snapshot.rateLimited) return null;
+  return filter(snapshot, min, max, 'hit', now);
+}
+
 /** A single provider snapshot serves every price range; the SQL lease serializes concurrent Workers. */
 export async function sharedScan(db: ScanDatabase, min: number, max: number, fetchSnapshot: (signal: AbortSignal) => Promise<ScanSnapshot>,
   options: { now?: () => number; wait?: (ms: number) => Promise<void>; token?: string; maxWaits?: number; scope?: string; provider?: 'kalshi' | 'novig' } = {}): Promise<ScanOutput> {
@@ -55,6 +66,7 @@ export async function sharedScan(db: ScanDatabase, min: number, max: number, fet
   let initial: Row | null;
   try {
     initial = await read(db, key);
+    if (options.provider === 'novig') { const cooldown = await novigCooldown(db,min,max,now()); if (cooldown) return cooldown; }
   } catch (error) {
     if (!(error instanceof Error) || !/\bno such table:\s+(?:main\.)?scan_cache\b/i.test(error.message)) throw error;
     // The binding can exist before the cache migration has been applied.
@@ -73,9 +85,30 @@ export async function sharedScan(db: ScanDatabase, min: number, max: number, fet
   if (claim.meta.changes > 0) {
     try {
       const deadline = AbortSignal.timeout(SCAN_DEADLINE_MS);
+      // Recheck after taking the league lease; a concurrent league may have
+      // published a rate limit between our initial read and the claim.
+      if (options.provider === 'novig') {
+        const cooldown = await novigCooldown(db,min,max,now());
+        if (cooldown) {
+          await db.prepare('UPDATE scan_cache SET lease_token = NULL, lease_until = NULL WHERE cache_key = ? AND lease_token = ?').bind(key,token).run();
+          return cooldown;
+        }
+      }
       const snapshot = await fetchSnapshot(deadline);
       deadline.throwIfAborted();
       const finished = now();
+      if (options.provider === 'novig' && snapshot.rateLimited) {
+        const cooldown: ScanSnapshot = {
+          source:'Novig public API',provider:'novig',scannedAt:new Date(finished).toISOString(),
+          sportsEvents:0,pagesScanned:0,nestedMarkets:0,quotedMarkets:0,fetchedMarkets:0,
+          partialCoverage:true,rateLimited:true,retryAfterSeconds:snapshot.retryAfterSeconds ?? 60,
+          note:snapshot.note,markets:[],unavailableQuotes:[]
+        };
+        await db.prepare(`INSERT INTO scan_cache(cache_key,snapshot,captured_at,expires_at) VALUES(?,?,?,?)
+          ON CONFLICT(cache_key) DO UPDATE SET snapshot=excluded.snapshot,captured_at=excluded.captured_at,expires_at=excluded.expires_at
+          WHERE scan_cache.expires_at IS NULL OR excluded.expires_at > scan_cache.expires_at`)
+          .bind(NOVIG_COOLDOWN_KEY,JSON.stringify(cooldown),finished,finished+snapshotTtlMs(cooldown)).run();
+      }
       const write = await db.prepare(`UPDATE scan_cache SET snapshot = ?, captured_at = ?, expires_at = ?,
         lease_token = NULL, lease_until = NULL WHERE cache_key = ? AND lease_token = ? AND lease_until > ?`)
         .bind(JSON.stringify(snapshot), finished, finished + snapshotTtlMs(snapshot), key, token, finished).run();

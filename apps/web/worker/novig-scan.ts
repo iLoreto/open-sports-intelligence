@@ -9,11 +9,18 @@ export interface ScanScoreGame {
   id?: string; date?: string; status?: { type?: { state?: string; completed?: boolean } };
   competitions?: { competitors?: ScanScoreTeam[] }[];
 }
+export type NovigLeague = 'nba' | 'nfl';
+export function isNovigLeague(league: string): league is NovigLeague { return league === 'nba' || league === 'nfl'; }
+const contracts = {
+  nba: {league:'NBA',sport:'BASKETBALL',settlement:'NBA full-game winner (including overtime)'},
+  nfl: {league:'NFL',sport:'FOOTBALL',settlement:'NFL full-game winner (including overtime; final tie pays 0.500 per outcome)'}
+} as const;
 export interface NovigQuote {
+  league: 'NBA' | 'NFL'; marketType: 'MONEY';
   marketId: string; eventId: string; outcomeId: string; opposingOutcomeId: string; outcomeSide: 'HOME' | 'AWAY';
   bid: string | null; bidQuantity: number | null; opposingBid: string; ask: string; askQuantity: number;
   last: string | null; allTimeVolume: number | null; openInterest: number | null;
-  fetchedAt: string; settlement: 'NBA full-game winner (including overtime)'; voids: 'FMV' | 'PUSH';
+  fetchedAt: string; settlement: (typeof contracts)[NovigLeague]['settlement']; voids: 'FMV' | 'PUSH';
 }
 export interface UnavailableNovigQuote { eventId: string; marketId: string; outcomeId: string; reason: string }
 const endpoint = 'https://api.novig.com/v3/public/';
@@ -29,11 +36,11 @@ function price(x: unknown): number | null {
 }
 const decimal = (milli: number) => (milli / 1000).toFixed(3);
 const normalize = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
-function matches(outcome: Record<string, unknown>, competitor: ScanScoreTeam): boolean {
+function matches(outcome: Record<string, unknown>, competitor: ScanScoreTeam, league: NovigLeague): boolean {
   if (typeof outcome.name !== 'string' || competitor.homeAway?.toUpperCase() !== outcome.side) return false;
   const team = competitor.team;
   if (!team?.id || !team.displayName) return false;
-  return [team.displayName, team.shortDisplayName, team.abbreviation, team.name, ...(team.id === '9' ? ['GSW'] : [])]
+  return [team.displayName, team.shortDisplayName, team.abbreviation, team.name, ...(league === 'nba' && team.id === '9' ? ['GSW'] : [])]
     .some(alias => !!alias && normalize(alias) === normalize(outcome.name as string));
 }
 class RateLimit extends Error {
@@ -58,8 +65,9 @@ async function publicJson(path: string, signal: AbortSignal, fetcher: typeof fet
   return JSON.parse(await readLimited(response.body, 512 * 1024, 'Novig response exceeds payload limit'));
 }
 
-/** Only the NBA binary full-game contract shape verified in the Cloudflare diagnostic (#213). */
-export async function fetchNovigSnapshot(games: ScanScoreGame[], nowMs: number, signal: AbortSignal, fetcher: typeof fetch): Promise<ScanSnapshot> {
+/** Only independently verified full-game winner contracts; NFL ties settle at 0.500. */
+export async function fetchNovigSnapshot(games: ScanScoreGame[], nowMs: number, signal: AbortSignal, fetcher: typeof fetch, league: NovigLeague = 'nba'): Promise<ScanSnapshot> {
+  const contract = contracts[league];
   let pagesScanned = 0, nestedMarkets = 0, sportsEvents = 0, incomplete = false;
   const markets: CachedMarket[] = [], unavailableQuotes: UnavailableNovigQuote[] = [];
   const result = (note: string, retryAfterSeconds?: number): ScanSnapshot => ({
@@ -69,7 +77,7 @@ export async function fetchNovigSnapshot(games: ScanScoreGame[], nowMs: number, 
     ...(retryAfterSeconds ? {rateLimited: true, retryAfterSeconds} : {}), note, markets, unavailableQuotes
   });
   if (!games.length) return result('ESPN lists no live games or games starting in the next 12 hours. Novig was skipped.');
-  const query = new URLSearchParams({ league: 'NBA', marketType: 'MONEY', limit: String(pageSize),
+  const query = new URLSearchParams({ league: contract.league, marketType: 'MONEY', limit: String(pageSize),
     startsAfter: String(Math.min(...games.map(game => Date.parse(game.date!))) - 30 * 60000 - 1),
     startsBefore: String(Math.max(...games.map(game => Date.parse(game.date!))) + 30 * 60000 + 1) });
   const candidates: { market: Record<string, unknown>; game: ScanScoreGame; fetchedAt: string; home: Record<string, unknown>; away: Record<string, unknown> }[] = [];
@@ -87,7 +95,7 @@ export async function fetchNovigSnapshot(games: ScanScoreGame[], nowMs: number, 
         if (marketIds.has(m.marketId)) { duplicates.add(m.marketId); incomplete = true; continue; }
         marketIds.add(m.marketId);
         if (!id(m.eventId) || m.marketType !== 'MONEY' || m.status !== 'OPEN' ||
-            (m.voids !== 'FMV' && m.voids !== 'PUSH') || (m.strike !== undefined && m.strike !== '0') ||
+            (m.voids !== 'FMV' && (league === 'nfl' || m.voids !== 'PUSH')) || (m.strike !== undefined && m.strike !== '0') ||
             typeof m.startsTs !== 'number' || !Number.isSafeInteger(m.startsTs) || !Array.isArray(m.outcomes) || m.outcomes.length !== 2) {
           incomplete = true; continue;
         }
@@ -97,7 +105,7 @@ export async function fetchNovigSnapshot(games: ScanScoreGame[], nowMs: number, 
         const matching = games.filter(game => {
           const teams = game.competitions?.[0]?.competitors;
           return game.id && !game.status?.type?.completed && ['pre','in'].includes(game.status?.type?.state ?? '') && teams?.length === 2 && Math.abs(Number(m.startsTs) - Date.parse(game.date!)) <= 30 * 60000 &&
-            teams.some(t => matches(home, t)) && teams.some(t => matches(away, t));
+            teams.some(t => matches(home, t, league)) && teams.some(t => matches(away, t, league));
         });
         if (matching.length !== 1) { incomplete = true; continue; }
         candidates.push({market:m, game:matching[0], fetchedAt, home, away});
@@ -114,7 +122,7 @@ export async function fetchNovigSnapshot(games: ScanScoreGame[], nowMs: number, 
       signal.throwIfAborted();
       const event = await publicJson('catalog/events/' + m.eventId, signal, fetcher);
       const live = game.status?.type?.state === 'in';
-      if (!object(event) || event.eventId !== m.eventId || event.league !== 'NBA' || event.sport !== 'BASKETBALL' ||
+      if (!object(event) || event.eventId !== m.eventId || event.league !== contract.league || event.sport !== contract.sport ||
           event.startsTs !== m.startsTs || event.status !== (live ? 'OPEN_INGAME' : 'OPEN_PREGAME')) { incomplete = true; continue; }
       const teams = game.competitions![0].competitors!;
       const eventName = teams.find(t=>t.homeAway==='away')?.team?.displayName+' @ '+teams.find(t=>t.homeAway==='home')?.team?.displayName;
@@ -129,12 +137,12 @@ export async function fetchNovigSnapshot(games: ScanScoreGame[], nowMs: number, 
           continue;
         }
         const askMilli = 1000 - otherBid.milli;
-        const team = teams.find(t=>matches(o,t))!.team!;
-        const quote: NovigQuote = {marketId:m.marketId as string,eventId:m.eventId as string,outcomeId:o.outcomeId as string,
+        const team = teams.find(t=>matches(o,t,league))!.team!;
+        const quote: NovigQuote = {league:contract.league,marketType:'MONEY',marketId:m.marketId as string,eventId:m.eventId as string,outcomeId:o.outcomeId as string,
           opposingOutcomeId:opposing.outcomeId as string,outcomeSide:o.side as 'HOME'|'AWAY',
           bid:ownBid?.raw ?? null,bidQuantity:ownBid?.qty ?? null,opposingBid:otherBid.raw,ask:decimal(askMilli),askQuantity:otherBid.qty,
           last:price(o.last) !== null ? o.last as string : null,allTimeVolume:count(m.volume),openInterest:count(m.openInterest),
-          fetchedAt,settlement:'NBA full-game winner (including overtime)',voids:m.voids as 'PUSH'|'FMV'};
+          fetchedAt,settlement:contract.settlement,voids:m.voids as 'PUSH'|'FMV'};
         markets.push({ticker:m.marketId as string,eventTicker:m.eventId as string,espnGameId:game.id,event:eventName,
           title:team.displayName!+' wins · full game',gameStartAt:game.date,gameStatus:live?'live':'upcoming',
           side:o.side as 'HOME'|'AWAY',askCents:askMilli/10,yesBid:null,yesAsk:null,noAsk:null,last:null,volume24h:null,novigQuote:quote});
@@ -142,7 +150,7 @@ export async function fetchNovigSnapshot(games: ScanScoreGame[], nowMs: number, 
     }
     signal.throwIfAborted();
     markets.sort((a,b)=>a.askCents-b.askCents || a.event.localeCompare(b.event));
-    return result('Read-only Novig NBA quotes. Ask = 1 − opposing bid; fees excluded. Quotes are not model probabilities. Other leagues are not verified.');
+    return result('Read-only Novig '+contract.league+' quotes. '+contract.settlement+'. Ask = 1 − opposing bid; fees excluded. Quotes are not model probabilities. Only NBA and NFL are verified.');
   } catch (error) {
     if (!(error instanceof RateLimit)) throw error;
     markets.length = 0; unavailableQuotes.length = 0; incomplete = true; sportsEvents = 0;

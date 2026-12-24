@@ -1,4 +1,4 @@
-import { fetchNovigSnapshot, type ScanScoreGame, type ScanScoreTeam } from './novig-scan.ts';
+import { fetchNovigSnapshot, isNovigLeague, type ScanScoreGame, type ScanScoreTeam } from './novig-scan.ts';
 import { espnDeepDiveSports } from './matchup-analysis.ts';
 import { sharedScan, uncachedScan, SCAN_DEADLINE_MS, type ScanSnapshot, type ScanDatabase } from './scan-cache.ts';
 
@@ -29,7 +29,7 @@ export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSig
     return json({ error: 'Specify a valid price range from 1 to 99 cents, minimum not exceeding maximum.' }, 400);
   const selectedLeague = ((params.get('league') || 'nba').toLowerCase()) as ScanLeague;
   if (!scanLeagues.includes(selectedLeague)) return json({ error: 'Unsupported league filter' }, 400);
-  if (provider === 'novig' && selectedLeague !== 'nba') return json({error:'Novig is currently verified for NBA full-game winner markets only.'},501);
+  if (provider === 'novig' && !isNovigLeague(selectedLeague)) return json({error:'Novig is currently verified for NBA and NFL full-game winner markets only.'},501);
   const inferLeague = (event: string, title: string, ticker: string): ScanLeague | null => {
     for (const [league,series] of Object.entries(soccerSeries)) if (ticker.startsWith(series+'-')) return league as ScanLeague;
     const text = (event + ' ' + title + ' ' + ticker).toLowerCase();
@@ -117,7 +117,7 @@ export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSig
         eligibleGames.set(gameKey(game), game);
       }
     }
-    if (provider === 'novig') return fetchNovigSnapshot([...eligibleGames.values()], nowMs, scanSignal, fetcher);
+    if (provider === 'novig' && isNovigLeague(selectedLeague)) return fetchNovigSnapshot([...eligibleGames.values()], nowMs, scanSignal, fetcher, selectedLeague);
     type Milestone = { start_date?: string; primary_event_tickers?: string[] };
     type EventPage = { events?: Event[]; milestones?: Milestone[]; cursor?: string };
     const matchesTeam = (name: string, { team }: ScoreTeam): boolean => {
