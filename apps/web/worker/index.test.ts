@@ -1143,10 +1143,10 @@ test('market scanner MCP rejects invalid arguments and unavailable Novig without
     const r = await mcpRequest('tools/call',{name:'scan_markets',arguments:invalid});
     assert.equal((await r.json() as any).result.isError,true);
   }
-  const r = await mcpRequest('tools/call',{name:'scan_markets',arguments:{...args,provider:'novig'}});
+  const r = await mcpRequest('tools/call',{name:'scan_markets',arguments:{...args,provider:'novig',league:'nhl'}});
   const novig = (await r.json() as any).result;
   assert.equal(novig.isError,true);
-  const web = await worker.fetch(request('/api/markets/scan?provider=novig&league=nba&min=50&max=72','POST'),{ASSETS:assets});
+  const web = await worker.fetch(request('/api/markets/scan?provider=novig&league=nhl&min=50&max=72','POST'),{ASSETS:assets});
   assert.equal(web.status,501);
   assert.deepEqual(JSON.parse(novig.content[0].text),await web.json());
   assert.equal(noFetch.mock.callCount(),0);
@@ -1218,4 +1218,104 @@ test('soccer regulation winner/draw scanner matches ESPN club aliases and exclud
  const r=await mcpRequest('tools/call',{name:'scan_markets',arguments:{provider:'kalshi',league:'laliga',min:1,max:99}});
  const rpc=(await r.json() as any).result;assert.equal(rpc.isError,false);
  const data=JSON.parse(rpc.content[0].text);assert.deepEqual(data.markets,web.markets);assert.equal(call.mock.callCount(),10);
+});
+
+
+test('Novig NBA public catalog: exact ESPN identity, decimal asks and web/MCP parity', async t => {
+  const startsTs = Date.now() + 3600000;
+  const captured = {"marketId":"01a29188-29fe-7b11-ad2f-d91eec4cd04c","eventId":"01a29188-29bc-73d2-9915-811cb76ed6fa","marketType":"MONEY","status":"OPEN","voids":"FMV","description":"GSW","startsTs":1797996900000,"volume":49328,"openInterest":42166,"strike":"0","outcomes":[{"outcomeId":"01a29188-29fe-7b11-ad2f-d923d4d3ab20","name":"GSW","side":"HOME","status":"TBD","subjectId":"076aaf02-5466-4200-af25-b2448e916a14","last":"0.58","bid":{"price":"0.595","qty":150}},{"outcomeId":"01a29188-29fe-7b11-ad2f-d93d7476ff4d","name":"DAL","side":"AWAY","status":"TBD","subjectId":"59c5ec18-1f3a-4e8a-abe0-f197d0810121","last":"0.42","bid":{"price":"0.395","qty":10800}}]};
+  const market = {...captured, startsTs};
+  const event = {...{"eventId":"01a29188-29bc-73d2-9915-811cb76ed6fa","league":"NBA","sport":"BASKETBALL","status":"OPEN_PREGAME","startsTs":1797996900000,"description":"Dallas Mavericks @ Golden State Warriors","keys":["eventId","description","sport","league","status","startsTs","ids"],"competitors":[]}, startsTs};
+  const game = {id:'401910171',date:new Date(startsTs-300000).toISOString(), status:{type:{state:'pre',completed:false}},
+    competitions:[{competitors:[{homeAway:'home',team:{id:'9',displayName:'Golden State Warriors',abbreviation:'GS'}},
+      {homeAway:'away',team:{id:'6',displayName:'Dallas Mavericks',abbreviation:'DAL'}}]}]};
+  const mock = t.mock.method(globalThis,'fetch',async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'site.api.espn.com') return Response.json({events:[game]});
+    assert.equal(url.origin,'https://api.novig.com');
+    assert.equal(init?.method,'GET');
+    assert.equal(init?.redirect,'error');
+    if (url.pathname.endsWith('/catalog/markets')) {
+      assert.equal(url.searchParams.get('league'),'NBA');
+      assert.equal(url.searchParams.get('marketType'),'MONEY');
+      return Response.json({items:[market]});
+    }
+    assert.equal(url.pathname,'/v3/public/catalog/events/'+market.eventId);
+    return Response.json(event);
+  });
+  const params = 'provider=novig&league=nba&min=1&max=99';
+  const webResponse = await worker.fetch(request('/api/markets/scan?'+params,'POST'),{ASSETS:assets});
+  assert.equal(webResponse.status,200);
+  const web = await webResponse.json() as any;
+  assert.equal(web.partialCoverage,false);
+  assert.deepEqual(web.markets.map((m:any)=>[m.side,m.askCents,m.novigQuote.ask,m.novigQuote.askQuantity]),[['AWAY',40.5,'0.405',150],['HOME',60.5,'0.605',10800]]);
+  assert.equal(web.markets[1].espnGameId,'401910171');
+  assert.equal(web.markets[1].novigQuote.last,'0.58');
+  assert.equal(web.markets[1].yesAsk,null);
+  assert.equal(web.markets[1].volume24h,null);
+  assert.equal(web.markets[1].novigQuote.allTimeVolume,49328);
+  const rpc = await mcpRequest('tools/call',{name:'scan_markets',arguments:{provider:'novig',league:'nba',min:1,max:99}});
+  const result = (await rpc.json() as any).result;
+  assert.equal(result.isError,false);
+  const normalize = (x:any) => ({...x,scannedAt:null,cache:{...x.cache,ageSeconds:0},markets:x.markets.map((m:any)=>({...m,novigQuote:{...m.novigQuote,fetchedAt:null}}))});
+  assert.deepEqual(normalize(JSON.parse(result.content[0].text)),normalize(web));
+  assert.equal(mock.mock.callCount(),10);
+});
+
+test('Novig scanner fails closed for crossed, missing or ambiguous books and respects pagination and throttling', async () => {
+  const {fetchNovigSnapshot} = await import('./novig-scan.ts');
+  const now = Date.now(), startsTs = now + 3600000;
+  const captured = {"marketId":"01a29188-29fe-7b11-ad2f-d91eec4cd04c","eventId":"01a29188-29bc-73d2-9915-811cb76ed6fa","marketType":"MONEY","status":"OPEN","voids":"FMV","description":"GSW","startsTs":1797996900000,"volume":49328,"openInterest":42166,"strike":"0","outcomes":[{"outcomeId":"01a29188-29fe-7b11-ad2f-d923d4d3ab20","name":"GSW","side":"HOME","status":"TBD","subjectId":"076aaf02-5466-4200-af25-b2448e916a14","last":"0.58","bid":{"price":"0.595","qty":150}},{"outcomeId":"01a29188-29fe-7b11-ad2f-d93d7476ff4d","name":"DAL","side":"AWAY","status":"TBD","subjectId":"59c5ec18-1f3a-4e8a-abe0-f197d0810121","last":"0.42","bid":{"price":"0.395","qty":10800}}]};
+  const market = {...captured,startsTs};
+  const event = {...{"eventId":"01a29188-29bc-73d2-9915-811cb76ed6fa","league":"NBA","sport":"BASKETBALL","status":"OPEN_PREGAME","startsTs":1797996900000,"description":"Dallas Mavericks @ Golden State Warriors","keys":["eventId","description","sport","league","status","startsTs","ids"],"competitors":[]},startsTs};
+  const game = {id:'401910171',date:new Date(startsTs-300000).toISOString(),status:{type:{state:'pre',completed:false}},
+    competitions:[{competitors:[{homeAway:'home',team:{id:'9',displayName:'Golden State Warriors',abbreviation:'GS'}},{homeAway:'away',team:{id:'6',displayName:'Dallas Mavericks',abbreviation:'DAL'}}]}]};
+  const run = (fn:typeof fetch, games=[game]) => fetchNovigSnapshot(games,now,AbortSignal.timeout(10000),fn);
+  const read = (items:any[], eventBody:any=event):typeof fetch => async input=>Response.json(String(input).includes('/markets?')?{items}:eventBody);
+  const missing = structuredClone(market);
+  delete (missing.outcomes[1] as any).bid;
+  const m = await run(read([missing]));
+  assert.equal(m.markets.length,1);
+  assert.equal(m.markets[0].side,'AWAY');
+  assert.equal(m.unavailableQuotes?.[0].reason,'No valid opposing bid');
+  const crossed = structuredClone(market); crossed.outcomes[1].bid.price='0.500';
+  assert.equal((await run(read([crossed]))).markets.length,0);
+  assert.equal((await run(read([market,market]))).markets.length,0);
+  assert.equal((await run(read([market],{...event,league:'NHL'}))).markets.length,0);
+  assert.equal((await run(read([market],{...event,status:'OPEN_INGAME'}))).markets.length,0);
+  assert.equal((await run(read([market]),[game,{...game,id:'401910172'}])).markets.length,0);
+  assert.equal((await run(async()=>{throw Error('no upstream calls')},[])).markets.length,0);
+  let calls=0;
+  const rate=await run(async()=>{calls++;return new Response(null,{status:429,headers:{'Retry-After':'90'}})});
+  assert.equal(calls,1); assert.equal(rate.retryAfterSeconds,90); assert.equal(rate.markets.length,0);
+  await assert.rejects(run(async()=>new Response(null,{status:403})),/403/);
+  calls=0;
+  await assert.rejects(run(async input=>{calls++;if(calls===2)assert.equal(new URL(String(input)).searchParams.get('after'),'opaque');return Response.json({items:[],next:'opaque'})}),/repeated/);
+  assert.equal(calls,2);
+  calls=0;
+  const bounded=await run(async()=>Response.json({items:[],next:'page'+(++calls)}));
+  assert.equal(calls,4); assert.equal(bounded.partialCoverage,true);
+  await assert.rejects(run(async()=>Response.json({unexpected:[]})),/Unexpected Novig catalog/);
+});
+
+test('Novig D1 cache is isolated from Kalshi and honors rate-limit cooldown across ranges', async () => {
+  const {sharedScan, NOVIG_SCAN_KEY, SCAN_KEY} = await import('./scan-cache.ts');
+  const {DatabaseSync} = await import('node:sqlite');
+  const {readFileSync} = await import('node:fs');
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(readFileSync(new URL('../migrations/0001_scan_cache.sql',import.meta.url),'utf8'));
+  const DB = {prepare(sql:string) { const stmt=sqlite.prepare(sql); return {bind(...args:any[]) {return {
+    first:async <T>()=>(stmt.get(...args)??null) as T|null,run:async()=>({meta:{changes:Number(stmt.run(...args).changes)}})
+  }}, first:async <T>()=>(stmt.get()??null) as T|null, run:async()=>({meta:{changes:Number(stmt.run().changes)}})} }};
+  let now=Date.now(), calls=0;
+  const base={source:'fixture',provider:'novig',scannedAt:new Date(now).toISOString(),sportsEvents:0,pagesScanned:1,nestedMarkets:0,quotedMarkets:0,fetchedMarkets:0,partialCoverage:true,note:'rate limited',markets:[],rateLimited:true,retryAfterSeconds:90};
+  try {
+    await sharedScan(DB,1,99,async()=>({...base,provider:'kalshi',rateLimited:false,retryAfterSeconds:undefined}),{scope:'nba',now:()=>now});
+    const first=await sharedScan(DB,1,99,async()=>{calls++;return base},{scope:'nba',provider:'novig',now:()=>now});
+    assert.equal(first.cache.status,'miss'); assert.equal(first.cache.ttlSeconds,90);
+    now+=61000;
+    const second=await sharedScan(DB,50,72,async()=>{throw Error('cooldown must prevent requests')},{scope:'nba',provider:'novig',now:()=>now});
+    assert.equal(second.cache.status,'hit'); assert.equal(second.cache.ageSeconds,61); assert.equal(calls,1);
+    assert.deepEqual(sqlite.prepare('SELECT cache_key FROM scan_cache ORDER BY cache_key').all().map(x=>x.cache_key),[SCAN_KEY+':nba',NOVIG_SCAN_KEY+':nba']);
+  } finally {sqlite.close()}
 });

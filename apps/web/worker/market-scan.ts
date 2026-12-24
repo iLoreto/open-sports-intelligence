@@ -1,3 +1,4 @@
+import { fetchNovigSnapshot, type ScanScoreGame, type ScanScoreTeam } from './novig-scan.ts';
 import { espnDeepDiveSports } from './matchup-analysis.ts';
 import { sharedScan, uncachedScan, SCAN_DEADLINE_MS, type ScanSnapshot, type ScanDatabase } from './scan-cache.ts';
 
@@ -21,14 +22,14 @@ class KalshiRateLimitError extends Error {
 /** Shared manual scanner. API and authenticated MCP use the same provider, matching, cache and quote contract. */
 export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSignal, db?: ScanDatabase, fetcher: typeof fetch = fetch): Promise<Response> {
   const provider = params.get('provider') || 'kalshi';
-  if (provider === 'novig') return json({ error: 'Novig public market-data integration is not configured yet.' }, 501);
-  if (provider !== 'kalshi') return json({ error: 'Unsupported provider' }, 400);
+  if (provider !== 'kalshi' && provider !== 'novig') return json({ error: 'Unsupported provider' }, 400);
   const min = Number(params.get('min') ?? '55');
   const max = Number(params.get('max') ?? '70');
   if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max > 99 || min > max)
     return json({ error: 'Specify a valid price range from 1 to 99 cents, minimum not exceeding maximum.' }, 400);
   const selectedLeague = ((params.get('league') || 'nba').toLowerCase()) as ScanLeague;
   if (!scanLeagues.includes(selectedLeague)) return json({ error: 'Unsupported league filter' }, 400);
+  if (provider === 'novig' && selectedLeague !== 'nba') return json({error:'Novig is currently verified for NBA full-game winner markets only.'},501);
   const inferLeague = (event: string, title: string, ticker: string): ScanLeague | null => {
     for (const [league,series] of Object.entries(soccerSeries)) if (ticker.startsWith(series+'-')) return league as ScanLeague;
     const text = (event + ' ' + title + ' ' + ticker).toLowerCase();
@@ -81,8 +82,8 @@ export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSig
     };
     // Use the authoritative scoreboard to limit discovery to the next 12 hours,
     // while retaining games already in progress. Never infer LIVE from kickoff alone.
-    type ScoreTeam = { team?: { id?: string; displayName?: string; shortDisplayName?: string; name?: string; abbreviation?: string; location?: string } };
-    type ScoreGame = { id?: string; date?: string; status?: { type?: { state?: string; completed?: boolean } }; competitions?: { competitors?: ScoreTeam[] }[] };
+    type ScoreTeam = ScanScoreTeam;
+    type ScoreGame = ScanScoreGame;
     const gameSeries: Record<ScanLeague, string> = {
       nba: 'KXNBAGAME', nfl: 'KXNFLGAME', nhl: 'KXNHLGAME', mlb: 'KXMLBGAME',
       wnba: 'KXWNBAGAME', ncaaf: 'KXNCAAFGAME', ncaam: 'KXNCAAMBGAME', ncaav: 'KXNCAAWVMATCH', ...soccerSeries
@@ -116,6 +117,7 @@ export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSig
         eligibleGames.set(gameKey(game), game);
       }
     }
+    if (provider === 'novig') return fetchNovigSnapshot([...eligibleGames.values()], nowMs, scanSignal, fetcher);
     type Milestone = { start_date?: string; primary_event_tickers?: string[] };
     type EventPage = { events?: Event[]; milestones?: Milestone[]; cursor?: string };
     const matchesTeam = (name: string, { team }: ScoreTeam): boolean => {
@@ -287,8 +289,17 @@ export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSig
       note: modeNote };
     };
     const result = db
-      ? await sharedScan(db, min, max, fetchSnapshot, { scope: selectedLeague })
+      ? await sharedScan(db, min, max, fetchSnapshot, { scope: selectedLeague, provider })
       : uncachedScan(await fetchSnapshot(AbortSignal.any([signal, AbortSignal.timeout(SCAN_DEADLINE_MS)])), min, max);
+    if (provider === 'novig') {
+      if (result.rateLimited) {
+        const remaining = Math.max(1, (result.retryAfterSeconds ?? 60) - result.cache.ageSeconds);
+        const response = json({ ...result, error: result.note, retryAfterSeconds: remaining }, 503);
+        response.headers.set('Retry-After', String(remaining));
+        return response;
+      }
+      return json(result);
+    }
     const leagueFiltered = result.markets.filter((market) => inferLeague(market.event, market.title, market.ticker) === selectedLeague);
     return json({ ...result, markets: leagueFiltered, note: result.note + ' League filter: ' + leagueLabel(selectedLeague) + '.' });
   } catch (e) {
@@ -297,7 +308,8 @@ export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSig
       response.headers.set('Retry-After', String(e.retryAfterSeconds));
       return response;
     }
-    return json({ error: e instanceof Error ? e.message : 'Kalshi feed unavailable' }, 502);
+    return json({ error: e instanceof Error ? e.message : provider === 'novig' ? 'Novig feed unavailable' : 'Kalshi feed unavailable' }, 502);
   }
 
 }
+
