@@ -81,8 +81,16 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
     return result({ error: 'Invalid tool arguments' }, true);
   if (name === deepDiveTool.name) {
     if(typeof args.league!=='string'||!Object.hasOwn(espnDeepDiveSports,args.league)||typeof args.eventId!=='string'||!/^[1-9][0-9]{0,11}$/.test(args.eventId))return result({error:'Select a supported team sport and valid matchup'},true);
-    try {return result(await getDeepDive(args.league as EspnDeepDiveSport,args.eventId,AbortSignal.timeout(90_000),fetcher));}
-    catch(error){return result(analysisFailure(error,'Verified ESPN deep-dive data unavailable'),true);}
+    const started=Date.now();
+    try {
+      const report=await getDeepDive(args.league as EspnDeepDiveSport,args.eventId,AbortSignal.timeout(90_000),fetcher);
+      recordProvider(correlationId,'espn','deep_dive','ok',started,{snapshotAt:report.fetchedAt,modelVersion:report.modelVersion,partial:report.coverage==='partial',httpStatus:200});
+      return result(report);
+    } catch(error){
+      const failure=analysisFailure(error,'Verified ESPN deep-dive data unavailable');
+      recordProvider(correlationId,'espn','deep_dive',failure.errorCode?'provider_error':'service_or_provider_error',started,failure);
+      return result(failure,true);
+    }
   }
   if (name === 'analyze_matchup') {
     const response = await analyzeMatchup(args.league,args.eventId,AbortSignal.timeout(90_000),correlationId,fetcher);
