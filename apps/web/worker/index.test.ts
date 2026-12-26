@@ -630,8 +630,8 @@ test('free Research Deep Dive resolves NBA app IDs to real ESPN teams without an
  const events=Array.from({length:20},(_,i)=>({id:String(2000+i),date:new Date(Date.now()-(i+1)*86400000).toISOString(),status:{type:{completed:true}},competitions:[{competitors}]}));
  t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL)=>{
   const url=String(input);calls.push(url);
-  if(url.endsWith('/teams/bos'))return Response.json({team:{id:'2',displayName:'Celtics'}});
-  if(url.endsWith('/teams/gs'))return Response.json({team:{id:'9',displayName:'Warriors'}});
+  if(url.endsWith('/teams/bos')||url.endsWith('/teams/2'))return Response.json({team:{id:'2',displayName:'Celtics'}});
+  if(url.endsWith('/teams/gs')||url.endsWith('/teams/9'))return Response.json({team:{id:'9',displayName:'Warriors'}});
   if(/\/teams\/(2|9)\/schedule\?season=/.test(url))return Response.json({events});
   if(url.includes('/standings'))return Response.json({});
   if(url.includes('/injuries'))return Response.json({injuries:[]});
@@ -646,6 +646,17 @@ test('free Research Deep Dive resolves NBA app IDs to real ESPN teams without an
  assert.equal(report.teams[1].id,'9');assert.equal(report.teams[0].selected.sample,20);assert.equal(report.teams[0].last10.sample,10);
  assert.equal(report.teams[0].last5.sample,5);assert.equal(report.teams[0].recentHome.sample,20);
  assert.equal(report.charts[1].series[0].values[0],20);assert.ok(!calls.some(u=>u.includes('/summary?')));
+ const rpc=(args:Record<string,unknown>)=>new Request('https://example.test/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'deep_dive_teams',arguments:args}})});
+ const args={league:'nba',leftTeamId:'2',rightTeamId:'9',sample:20};
+ const reply=await handleMcp(rpc(args),fetch,{DEEP_DIVE_ACCESS:'free'},true);
+ const payload=(await reply.json() as any).result;assert.equal(payload.isError,false);
+ const {fetchedAt:mt,...mr}=JSON.parse(payload.content[0].text);
+ const {fetchedAt:wt,...wr}=report;assert.deepEqual(mr,wr);
+ const before=calls.length;
+ assert.ok((await (await handleMcp(rpc(args),fetch,{DEEP_DIVE_ACCESS:'paid'},true)).json() as any).error);
+ assert.equal((await handleMcp(rpc(args),fetch,{DEEP_DIVE_ACCESS:'free'},false)).status,401);
+ for(const invalid of [{...args,sample:7},{...args,rightTeamId:'2'}])assert.equal((await (await handleMcp(rpc(invalid),fetch,{DEEP_DIVE_ACCESS:'free'},true)).json() as any).result.isError,true);
+ assert.equal(calls.length,before);
  const short=await worker.fetch(req(5),env);assert.equal(short.status,200);
  const small=await short.json() as any;assert.equal(small.teams[0].recent.length,5);assert.equal(small.teams[0].last10.sample,10);
  assert.equal((await worker.fetch(req(7),env)).status,400);
