@@ -511,14 +511,14 @@ test('premium team deep dive uses ESPN schedules, charts, and ten-game samples',
   const denied=await handleMcp(rpc.clone(),fetch,{DEEP_DIVE_ACCESS:'paid'},true);
   assert.ok((await denied.json() as any).error);
   const beforeMcp=logs.length;
-  const allowed=await handleMcp(rpc,fetch,{DEEP_DIVE_ACCESS:'free'},true);
+  const allowed=await observeRequest(rpc,req=>handleMcp(req,fetch,{DEEP_DIVE_ACCESS:'free'},true));
   const payload=(await allowed.json() as any).result;
   assert.equal(payload.isError,false);
   const {fetchedAt:mt,...mr}=JSON.parse(payload.content[0].text);
   const {fetchedAt:wt,...wr}=web;
   assert.deepEqual(mr,wr);
   assert.match(web.reportFingerprint,/^[a-f0-9]{64}$/);
-  const mcpModel=logs.slice(beforeMcp).find(l=>l.event==='provider_result'&&l.operation==='deep_dive');
+  const mcpModel=logs.slice(beforeMcp).find(l=>l.event==='provider_result'&&l.operation==='deep_dive'&&l.requestId===allowed.headers.get(REQUEST_ID_HEADER));
   assert.equal(mcpModel?.modelVersion,web.modelVersion);
   assert.equal(mcpModel?.snapshotAt,mt);
   assert.equal(mcpModel?.partial,true);
