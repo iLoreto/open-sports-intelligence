@@ -1,3 +1,4 @@
+import {smokeRadar,verifyParity,parityProperties,parityRequired} from './radar-parity.mjs';
 // Private owner-only DevOps MCP; never mount on the public Sports Radar worker.
 const REPO = 'iLoreto/open-sports-intelligence';
 const GITHUB_API = 'https://api.github.com';
@@ -25,9 +26,10 @@ const schemas = [
  ['get_deployment_status','Return GitHub deployment records and status; not proof of live Cloudflare health.',{},false],
  ['get_cf_deployments','Read active Cloudflare deployment, traffic split and recent deployment IDs for the fixed Sports Radar Worker; compare independent GitHub main SHA. Requires configured read-only Cloudflare token. Does not modify or deploy.',{},false],
  ['probe_radar_runtime','Probe fixed production health, OAuth resource discovery and unauthenticated MCP challenge; never forward credentials or claim authenticated tool acceptance.',{},false],
- ['run_smoke_tests','Probe the fixed Sports Radar production health and scoreboard MCP using the selected league/date.',{league:{type:'string',enum:['nba','nhl','champions']},date:str},false]
+ ['run_smoke_tests','Check fixed production health and authenticated scoreboard MCP; distinguish missing/rejected Sports Radar credentials from outage.',{league:{type:'string',enum:['nba','nhl','champions']},date:str},false],
+ ['verify_analysis_parity','Compare one production analysis API/MCP pair using a separately authorized Sports Radar credential. For event kinds provide eventId; for team kind provide ESPN leftTeamId/rightTeamId and sample string; NBA also requires portalLeftId/portalRightId. DATA_CHANGED is inconclusive.',parityProperties,false,parityRequired]
 ];
-const tools = schemas.map(([name,description,properties,write])=>({name,description,inputSchema:{type:'object',properties,required:Object.keys(properties),additionalProperties:false},annotations:{readOnlyHint:!write,destructiveHint:write,idempotentHint:!write,openWorldHint:true},_meta:{securitySchemes:[{type:'oauth2',scopes:write?[READ,WRITE]:[READ]}]}}));
+const tools = schemas.map(([name,description,properties,write,required=Object.keys(properties)])=>({name,description,inputSchema:{type:'object',properties,required,additionalProperties:false},annotations:{readOnlyHint:!write,destructiveHint:write,idempotentHint:!write,openWorldHint:true},_meta:{securitySchemes:[{type:'oauth2',scopes:write?[READ,WRITE]:[READ]}]}}));
 function settings(e) {
  if(e.DEVOPS_ACCESS!=='enabled') return false;
  for(const k of ['RESOURCE_URL','OAUTH_ISSUER','OAUTH_INTROSPECTION_URL','OAUTH_INTROSPECTION_CLIENT_ID','OAUTH_INTROSPECTION_SECRET','OWNER_SUB','GITHUB_READ_TOKEN']) if(typeof e[k]!=='string'||!e[k])return false;
@@ -199,16 +201,9 @@ async function execute(name,a,e,fetcher){
  }
  case 'run_smoke_tests':{
   if(!['nba','nhl','champions'].includes(a.league)||!day(a.date))fail('Invalid league or date');
-  const health=await fetcher(RADAR+'/api/health',{redirect:'manual',signal:AbortSignal.timeout(12000)});
-  if(!health.ok)fail('Sports Radar health HTTP '+health.status);
-  const h=await bounded(health,65536);
-  const r=await fetcher(RADAR+'/mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'get_scoreboard',arguments:{league:a.league,date:a.date}}}),redirect:'manual',signal:AbortSignal.timeout(15000)});
-  if(!r.ok)fail('Sports Radar MCP HTTP '+r.status);
-  const rpc=await bounded(r,2*1024*1024);if(rpc.error||rpc.result?.isError||rpc.id!==1)fail('Sports Radar MCP tool failed');
-  const payload=JSON.parse(rpc.result?.content?.[0]?.text??'null');
-  if(!Array.isArray(payload?.data?.events)||typeof payload.source!=='string'||typeof payload.fetchedAt!=='string')fail('Sports Radar response invalid');
-  return {health:{http:health.status,backgroundScanning:h.backgroundScanning??null},mcp:{http:r.status,events:payload.data.events.length,source:payload.source,fetchedAt:payload.fetchedAt},coverage:'Empty events are not proof of no fixtures'};
+  return smokeRadar(a,e,fetcher);
  }
+ case 'verify_analysis_parity':return verifyParity(a,e,fetcher);
  default:fail('Unknown tool');
  }
 }
@@ -244,8 +239,8 @@ export async function handleAuthorized(req,e,scopes,fetcher=fetch){
  if(msg.method==='tools/list')return reply({tools});
  if(msg.method!=='tools/call')return error(-32601,'Method not found');
  const def=schemas.find(x=>x[0]===msg.params?.name),a=msg.params?.arguments??{};
- if(!def||!object(a)||Object.keys(a).length!==Object.keys(def[2]).length||Object.keys(def[2]).some(k=>!Object.hasOwn(a,k)||typeof a[k]!=='string'))return error(-32602,'Invalid tool arguments');
+ if(!def||!object(a)||(def[4]??Object.keys(def[2])).some(k=>!Object.hasOwn(a,k))||Object.keys(a).some(k=>!Object.hasOwn(def[2],k)||typeof a[k]!=='string'))return error(-32602,'Invalid tool arguments');
  if(def[3]&&!scopes.has(WRITE))return json({error:'Insufficient scope'},403,{'WWW-Authenticate':challenge(e,READ+' '+WRITE,'insufficient_scope')});
- try{const value=await execute(def[0],a,e,fetcher);return reply({content:[{type:'text',text:JSON.stringify(value)}],isError:false});}catch(err){audit(def[0],'failed');const message=err instanceof Error?err.message:'';const safe=/^(GitHub HTTP \d+|Sports Radar (?:health|MCP) HTTP \d+|Invalid branch|Branch not in removable namespace|Unexpected repository or branch response|Unexpected PR response|Unexpected branches response|Unexpected branch record|Writes disabled|Exact owner confirmation required|Branch not eligible or tip changed|Metadata writes disabled|Repository creation disabled|Invalid repository parameters|Repository creation credential owner mismatch|Repository creation response not verified|Invalid description or confirmation|Repository description changed|Description update not verified|GitHub credential not configured|Owner approval environment not configured|Unexpected deployments response|Invalid deployment ID|Cloudflare diagnostics disabled|Cloudflare diagnostics credential not configured|Cloudflare HTTP \d+|Unexpected Cloudflare deployment response|Unexpected Cloudflare deployment record|Invalid league or date|Sports Radar MCP tool failed|Sports Radar response invalid|Payload too large|Missing response body)$/.test(message)?message:'Upstream request failed';return reply({content:[{type:'text',text:JSON.stringify({error:safe})}],isError:true});}
+ try{const value=await execute(def[0],a,e,fetcher);return reply({content:[{type:'text',text:JSON.stringify(value)}],isError:false});}catch(err){audit(def[0],'failed');const message=err instanceof Error?err.message:'';const safe=/^(GitHub HTTP \d+|Sports Radar (?:health|MCP) HTTP \d+|Invalid branch|Branch not in removable namespace|Unexpected repository or branch response|Unexpected PR response|Unexpected branches response|Unexpected branch record|Writes disabled|Exact owner confirmation required|Branch not eligible or tip changed|Metadata writes disabled|Repository creation disabled|Invalid repository parameters|Repository creation credential owner mismatch|Repository creation response not verified|Invalid description or confirmation|Repository description changed|Description update not verified|GitHub credential not configured|Owner approval environment not configured|Unexpected deployments response|Invalid deployment ID|Cloudflare diagnostics disabled|Cloudflare diagnostics credential not configured|Cloudflare HTTP \d+|Unexpected Cloudflare deployment response|Unexpected Cloudflare deployment record|Invalid league or date|Invalid parity selection|Sports Radar MCP tool failed|Sports Radar response invalid|Payload too large|Missing response body)$/.test(message)?message:'Upstream request failed';return reply({content:[{type:'text',text:JSON.stringify({error:safe})}],isError:true});}
 }
 export default {fetch(request,env){return handle(request,env);}};
