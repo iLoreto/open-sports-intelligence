@@ -34,7 +34,7 @@ async function buildReport(league:EspnDeepDiveSport,base:Awaited<ReturnType<type
  const assessment=assessMatchup(teams,h2h,{soccer,historyPartial:base.historyPartial,eventId});
  const missing=['confirmed lineups / starting players','live event statistics','opponent-strength adjustment','independent probability model',
   ...(soccer?['xG, big chances, possession, shot quality']:league==='nba'||league==='wnba'||league==='ncaam'?['pace, offensive / defensive efficiency, shooting splits']:league==='nhl'?['MoneyPuck xG, goalie confirmation, special teams']:[])];
- const report={schemaVersion:1,reportType:'deep-dive',coverage:'partial',source:base.source,fetchedAt:base.fetchedAt,eventId,league,eventDate:base.eventDate??null,
+ const report={schemaVersion:1,reportType:'deep-dive',coverage:'partial',source:base.source,snapshotId:base.snapshotId,fetchedAt:base.fetchedAt,eventId,league,eventDate:base.eventDate??null,
   historyPartial:base.historyPartial,requestedSample,teams,headToHead:h2h,charts,assessment,missing,
   notes:['Recent home/away splits are within the selected historical sample, not full-season splits.',
    eventId?'Only completed games before event start are used.':'Historical comparison as of retrieval; no upcoming event, venue or starting lineup is assumed.',

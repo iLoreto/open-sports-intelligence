@@ -1,5 +1,7 @@
 import { EspnResponseError, espnErrorFields, fetchEspnJson } from '../../sports-mcp-core/espn-service.ts';
 
+import { providerSnapshotId } from './provider-snapshot.ts';
+
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/';
 const STANDINGS = 'https://site.api.espn.com/apis/v2/sports/';
 
@@ -179,7 +181,8 @@ async function analyzeTeams(league: EspnDeepDiveSport, teams:{id:string;name:str
       date: game.date, scores: teams.map(team => game.teams.find(contender => contender.id === team.id)!.score),
       ...(options.deep ? {venues:teams.map(team=>game.teams.find(contender=>contender.id===team.id)!.homeAway)} : {})
     }));
-  return { source: 'ESPN', fetchedAt: new Date().toISOString(), teams: teamData, headToHead,
+  const snapshotId = await providerSnapshotId({league,eventId:eventId??null,eventDate:competition?.date??null,teams:teamData,headToHead,seasons,historyPartial:histories.some(history=>history.partial)});
+  return { source: 'ESPN', snapshotId, fetchedAt: new Date().toISOString(), teams: teamData, headToHead,
     historyPartial: histories.some(history => history.partial),
     ...(options.deep ? {eventId,league,eventDate:competition?.date ?? null,historySeasons:seasons,requestedSample} : {}) };
 }
