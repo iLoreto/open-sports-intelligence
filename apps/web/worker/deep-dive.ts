@@ -8,8 +8,8 @@ function summarize(games:FormGame[]){
  return {sample:n,wins:games.filter(g=>g.result==='W').length,draws:games.filter(g=>g.result==='T').length,losses:games.filter(g=>g.result==='L').length,
   averageScored:n?games.reduce((s,g)=>s+g.scored,0)/n:null,averageAllowed:n?games.reduce((s,g)=>s+g.allowed,0)/n:null};
 }
-export async function getDeepDive(league:EspnDeepDiveSport,eventId:string,signal:AbortSignal){
- const base=await getMatchupAnalysis(league,eventId,signal,{deep:true});
+export async function getDeepDive(league:EspnDeepDiveSport,eventId:string,signal:AbortSignal,fetcher:typeof fetch=fetch){
+ const base=await getMatchupAnalysis(league,eventId,signal,{deep:true,fetcher});
  return buildReport(league,base,eventId,10);
 }
 export async function getTeamDeepDive(league:EspnDeepDiveSport,left:string,right:string,sample:number,signal:AbortSignal){
@@ -17,7 +17,7 @@ export async function getTeamDeepDive(league:EspnDeepDiveSport,left:string,right
  if(base.teams.some(t=>!t.recent.length))throw Error('No verified completed games for one or both teams');
  return buildReport(league,base,null,sample);
 }
-function buildReport(league:EspnDeepDiveSport,base:Awaited<ReturnType<typeof getMatchupAnalysis>>,eventId:string|null,requestedSample:number){
+async function buildReport(league:EspnDeepDiveSport,base:Awaited<ReturnType<typeof getMatchupAnalysis>>,eventId:string|null,requestedSample:number){
  const soccer=espnDeepDiveSports[league].startsWith('soccer/');
  const teams=base.teams.map(t=>({...t,last5:summarize(t.recent.slice(0,5)),last10:summarize(t.recent.slice(0,10)),selected:summarize(t.recent.slice(0,requestedSample)),recent:t.recent.slice(0,requestedSample),
   recentHome:summarize(t.recent.slice(0,requestedSample).filter(g=>g.venue==='home')),recentAway:summarize(t.recent.slice(0,requestedSample).filter(g=>g.venue==='away'))}));
@@ -34,12 +34,15 @@ function buildReport(league:EspnDeepDiveSport,base:Awaited<ReturnType<typeof get
  const assessment=assessMatchup(teams,h2h,{soccer,historyPartial:base.historyPartial,eventId});
  const missing=['confirmed lineups / starting players','live event statistics','opponent-strength adjustment','independent probability model',
   ...(soccer?['xG, big chances, possession, shot quality']:league==='nba'||league==='wnba'||league==='ncaam'?['pace, offensive / defensive efficiency, shooting splits']:league==='nhl'?['MoneyPuck xG, goalie confirmation, special teams']:[])];
- return {schemaVersion:1,reportType:'deep-dive',coverage:'partial',source:base.source,fetchedAt:base.fetchedAt,eventId,league,eventDate:base.eventDate??null,
+ const report={schemaVersion:1,reportType:'deep-dive',coverage:'partial',source:base.source,fetchedAt:base.fetchedAt,eventId,league,eventDate:base.eventDate??null,
   historyPartial:base.historyPartial,requestedSample,teams,headToHead:h2h,charts,assessment,missing,
   notes:['Recent home/away splits are within the selected historical sample, not full-season splits.',
    eventId?'Only completed games before event start are used.':'Historical comparison as of retrieval; no upcoming event, venue or starting lineup is assumed.',
    'Soccer history is limited to schedules returned by ESPN; cross-competition meetings may be missing.',
    'No bookmaker price or implied probability is used. The historical assessment is directional only; calibrated win probabilities are not yet available.']};
+ const {fetchedAt,...stable}=report;
+ const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(stable)));
+ return {...report,reportFingerprint:Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join(''),modelVersion:assessment.version};
 }
 export async function handleDeepDive(request:Request,entitlements?:EntitlementService,accessMode?:string,nbaTeamPaths:readonly string[]=[]):Promise<Response>{
  const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});

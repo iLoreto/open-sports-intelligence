@@ -1,3 +1,5 @@
+import { getDeepDive } from './deep-dive.ts';
+import { espnDeepDiveSports, analysisFailure, type EspnDeepDiveSport } from './matchup-analysis.ts';
 import { analyzeMatchup, matchupLeagues } from './analysis-contract.ts';
 import { getUfcStatsFighter, type UFCStatsAutoEnv } from '../../sports-mcp-core/ufcstats-auto.ts';
 import { readUfcStatsSnapshot, initializeUfcStatsSchema, ufcStatsSchemaStatus, type UFCStatsStorage } from '../../sports-mcp-core/ufcstats-service.ts';
@@ -16,6 +18,7 @@ function tool(name: string, description: string, properties: Record<string, unkn
   return { name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } };
 }
+const deepDiveTool=tool('deep_dive_matchup','Portal deep dive for an ESPN event. Available in free preview mode only. Historical directional assessment, not calibrated probability.',{league:{type:'string',enum:Object.keys(espnDeepDiveSports)},eventId:id},['league','eventId']);
 const tools = [
   tool('analyze_matchup', 'Same ESPN matchup analysis as the portal: recent form, head-to-head, standings and available injuries. No calibrated probabilities or confirmed lineups. Report retrieval time and partial history.', { league: {type:'string',enum:matchupLeagues}, eventId:id }, ['league','eventId']),
   tool('get_scoreboard', 'Fetch ESPN scores and event status for one league/date. ATP/WTA may omit Challenger and ITF events.', { league, date }, ['league', 'date']),
@@ -34,6 +37,7 @@ const tools = [
 // Every MCP request requires a validated OAuth sports grant. MoneyPuck also
 // requires the configured private service binding and explicit enable flag.
 export type MoneyPuckGateway = UFCStatsAutoEnv & RateLimitBindings & {
+ DEEP_DIVE_ACCESS?: string;
  MONEYPUCK_MCP?: MoneyPuckService;
  MONEYPUCK_GATEWAY_ACCESS?: string;
 };
@@ -70,11 +74,16 @@ function result(value: unknown, isError = false) {
   return { content: [{ type: 'text', text: JSON.stringify(value) }], isError };
 }
 async function call(name: string, args: Record<string, unknown>, fetcher: typeof fetch, env: MoneyPuckGateway,correlationId:string|null) {
-  const definition = tools.find(t => t.name === name);
+  const definition = name===deepDiveTool.name && env.DEEP_DIVE_ACCESS==='free' ? deepDiveTool : tools.find(t => t.name === name);
   if (!definition) throw new Error('Unknown tool');
   const schema = definition.inputSchema;
   if (Object.keys(args).some(k => !Object.hasOwn(schema.properties, k)) || schema.required.some(k => !Object.hasOwn(args, k)))
     return result({ error: 'Invalid tool arguments' }, true);
+  if (name === deepDiveTool.name) {
+    if(typeof args.league!=='string'||!Object.hasOwn(espnDeepDiveSports,args.league)||typeof args.eventId!=='string'||!/^[1-9][0-9]{0,11}$/.test(args.eventId))return result({error:'Select a supported team sport and valid matchup'},true);
+    try {return result(await getDeepDive(args.league as EspnDeepDiveSport,args.eventId,AbortSignal.timeout(90_000),fetcher));}
+    catch(error){return result(analysisFailure(error,'Verified ESPN deep-dive data unavailable'),true);}
+  }
   if (name === 'analyze_matchup') {
     const response = await analyzeMatchup(args.league,args.eventId,AbortSignal.timeout(90_000),correlationId,fetcher);
     return result(response.value,response.status !== 200);
@@ -168,7 +177,8 @@ export async function handleMcp(request: Request, fetcher: typeof fetch = fetch,
   }
   if (method === 'ping') return rpcResult(requestId, {});
   if (method === 'tools/list') {
-    const listed = authorized(env,sportsAuthorized)?[...tools,...privateTools]:tools;
+    const publicTools=env.DEEP_DIVE_ACCESS==='free'?[...tools,deepDiveTool]:tools;
+    const listed = authorized(env,sportsAuthorized)?[...publicTools,...privateTools]:publicTools;
     // OpenAI tool-level auth declaration matches the mandatory OAuth transport.
     // No anonymous scheme; no change to authorization or provider dispatch.
     return rpcResult(requestId, { tools: listed.map(definition=>({
@@ -178,7 +188,7 @@ export async function handleMcp(request: Request, fetcher: typeof fetch = fetch,
   if (method === 'tools/call') {
     const privateTool=typeof params.name==='string'&&privateTools.some(t=>t.name===params.name);
     if(privateTool&&!authorized(env,sportsAuthorized))return rpcError(requestId,-32601,'Unknown tool or invalid arguments');
-    if(typeof params.name!=='string'||(!privateTool&&!tools.some(t=>t.name===params.name))||
+    if(typeof params.name!=='string'||(!privateTool&&!tools.some(t=>t.name===params.name)&&!(params.name===deepDiveTool.name&&env.DEEP_DIVE_ACCESS==='free'))||
        (params.arguments!==undefined&&!isObject(params.arguments)))return rpcError(requestId,-32602,'Unknown tool or invalid arguments');
     rpcTool=params.name;
     const args=(params.arguments??{}) as Record<string,unknown>;
