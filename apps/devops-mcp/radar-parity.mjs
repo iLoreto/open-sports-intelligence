@@ -1,6 +1,6 @@
 // Owner-only production diagnostic transport. Never forward incoming DevOps,
-// GitHub or Cloudflare credentials; only an independently issued Sports Radar
-// OAuth access token held in this Worker's secret store may be used.
+// GitHub or Cloudflare credentials. Exchange the separately provisioned
+// diagnostics client secret for a short-lived, narrowly scoped access token.
 const RADAR='https://open-sports-intelligence.iloreto97.workers.dev';
 const MAX=2*1024*1024;
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -52,7 +52,7 @@ async function readJson(response,max=MAX){
  }finally{reader.releaseLock();}
 }
 const requestId=r=>{const x=r.headers.get('X-Sports-Request-Id');return x&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x)?x:null;};
-const credential=e=>typeof e.SPORTS_RADAR_OAUTH_ACCESS_TOKEN==='string'&&/^[A-Za-z0-9._~+\/=-]{1,8192}$/.test(e.SPORTS_RADAR_OAUTH_ACCESS_TOKEN)?e.SPORTS_RADAR_OAUTH_ACCESS_TOKEN:null;
+const credential=e=>typeof e.SPORTS_RADAR_DEVOPS_CLIENT_SECRET==='string'&&/^[a-f0-9]{64}$/.test(e.SPORTS_RADAR_DEVOPS_CLIENT_SECRET)?e.SPORTS_RADAR_DEVOPS_CLIENT_SECRET:null;
 async function request(fetcher,path,init={},timeout=12000,max=MAX){
  let r;
  try{
@@ -66,6 +66,19 @@ async function request(fetcher,path,init={},timeout=12000,max=MAX){
   }
   return {...meta,status:'ok',payload:await readJson(r,max)};
  }catch{return {http:r?.status??null,requestId:r?requestId(r):null,status:r?'invalid_response':'transport_error'};}
+}
+async function accessToken(e,fetcher){
+ const secret=credential(e);
+ if(!secret)return {http:null,requestId:null,status:'credential_missing'};
+ const response=await request(fetcher,'/oauth/devops/token',{method:'POST',headers:{
+  Authorization:'Basic '+btoa('iloreto-devops:'+secret),'Content-Type':'application/x-www-form-urlencoded',Accept:'application/json'},
+  body:new URLSearchParams({grant_type:'client_credentials',scope:'sports:diagnostics',resource:RADAR+'/mcp'}).toString()},12000,8192);
+ if(response.status!=='ok')return response;
+ const {payload,...meta}=response;
+ if(!object(payload)||payload.token_type!=='Bearer'||payload.scope!=='sports:diagnostics'||payload.expires_in!==300||
+  typeof payload.access_token!=='string'||!/^srd1\.\d{10}\.\d{10}\.[a-f0-9]{32}\.[a-f0-9]{64}$/.test(payload.access_token)||Object.hasOwn(payload,'refresh_token'))
+  return {...meta,status:'invalid_response'};
+ return {...meta,token:payload.access_token};
 }
 async function mcp(fetcher,name,args,accessToken){
  // The deployed Sports Radar transport is stateless JSON. Avoid initialize:
@@ -82,23 +95,23 @@ async function mcp(fetcher,name,args,accessToken){
  if(rpc.result.isError!==false||!object(payload)||Object.hasOwn(payload,'error'))return {...meta,status:'invalid_response'};
  return {...meta,payload};
 }
-function evidence(response){const {payload,...meta}=response;return meta;}
+function evidence(response){const {payload,token,...meta}=response;return meta;}
 function block(response){return ['unauthorized','forbidden','credential_missing'].includes(response.status)?'BLOCKED_AUTH':'UNAVAILABLE';}
 
 export async function smokeRadar(a,e,fetcher){
  const startedAt=new Date().toISOString();
  const health=await request(fetcher,'/api/health',{},12000,65536);
  const healthOk=health.status==='ok'&&health.payload?.status==='ok'&&health.payload?.backgroundScanning===false;
- const token=credential(e);
- const m=token?await mcp(fetcher,'get_scoreboard',a,token):{http:null,requestId:null,status:'credential_missing'};
+ const auth=await accessToken(e,fetcher);
+ const m=auth.status==='ok'?await mcp(fetcher,'get_scoreboard',a,auth.token):{http:null,requestId:null,status:auth.status==='credential_missing'?'credential_missing':'not_run'};
  const p=m.payload;
  const source='https://site.api.espn.com/apis/site/v2/sports/'+({nba:'basketball/nba',nhl:'hockey/nhl',champions:'soccer/uefa.champions'}[a.league])+'/scoreboard?dates='+a.date+'&limit=100';
  const valid=m.status==='ok'&&Array.isArray(p?.data?.events)&&p.source===source&&stamp(p.fetchedAt);
  const mcpResult=valid?{...evidence(m),authenticated:true,events:p.data.events.length,source:p.source,fetchedAt:p.fetchedAt}:
-  {...evidence(m),status:m.status==='ok'?'invalid_response':m.status,authenticated:block(m)==='BLOCKED_AUTH'?false:null};
- return {startedAt,status:!healthOk?'UNAVAILABLE':valid?'PASS':m.status==='ok'?'UNAVAILABLE':block(m),
+  {...evidence(m),status:m.status==='ok'?'invalid_response':m.status,authenticated:block(auth)==='BLOCKED_AUTH'||block(m)==='BLOCKED_AUTH'?false:null};
+ return {startedAt,status:!healthOk?'UNAVAILABLE':valid?'PASS':auth.status!=='ok'?block(auth):m.status==='ok'?'UNAVAILABLE':block(m),
   health:{...evidence(health),status:healthOk?'ok':health.status==='ok'?'invalid_response':health.status,backgroundScanning:health.payload?.backgroundScanning===false?false:null},
-  mcp:mcpResult,coverage:'An authenticated successful scoreboard response is required for PASS. Missing credentials are not an outage. Empty events are not proof of no fixtures.'};
+  auth:evidence(auth),mcp:mcpResult,coverage:'An authenticated successful scoreboard response is required for PASS. Missing credentials are not an outage. Empty events are not proof of no fixtures.'};
 }
 
 // Canonical equality ignores only the top-level retrieval timestamp, preserves
@@ -137,10 +150,11 @@ export async function verifyParity(a,e,fetcher){
  if(!selected)throw Error('Invalid parity selection');
  const startedAt=new Date().toISOString();
  const base={startedAt,kind:a.kind,league:a.league,request:selected.args};
- const token=credential(e);
- if(!token)return {...base,status:'BLOCKED_AUTH',api:{status:'not_run',http:null},mcp:{status:'credential_missing',http:null},matches:null};
+ const auth=await accessToken(e,fetcher);
+ if(auth.status!=='ok')return {...base,status:block(auth),auth:evidence(auth),api:{status:'not_run',http:null},mcp:{status:auth.status==='credential_missing'?'credential_missing':'not_run',http:null},matches:null};
+ base.auth=evidence(auth);
  // Authenticate on the real MCP before making another expensive provider call.
- const m=await mcp(fetcher,a.kind,selected.args,token);
+ const m=await mcp(fetcher,a.kind,selected.args,auth.token);
  if(m.status!=='ok')return {...base,status:block(m),api:{status:'not_run',http:null},mcp:evidence(m),matches:null};
  if(!validReport(m.payload,a.kind,a,selected))return {...base,status:'UNAVAILABLE',api:{status:'not_run',http:null},mcp:{...evidence(m),status:'invalid_response'},matches:null};
  const api=await request(fetcher,selected.path,{headers:{Accept:'application/json'}},95000);

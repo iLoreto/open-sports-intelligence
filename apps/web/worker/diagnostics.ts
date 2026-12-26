@@ -8,7 +8,7 @@ const apiRoutes = new Set([
   '/api/games/deep-dive','/api/teams/deep-dive','/api/games/analyze',
   '/api/markets/scan','/api/nations/scoreboard','/api/nba/teams','/api/nba/compare','/api/nba/games'
 ]);
-const oauthRoutes = new Set(['/authorize','/callback','/oauth/token',
+const oauthRoutes = new Set(['/authorize','/callback','/oauth/token','/oauth/devops/token',
   '/.well-known/oauth-authorization-server','/.well-known/oauth-protected-resource','/.well-known/oauth-protected-resource/mcp']);
 const httpMethods = new Set(['GET','POST','HEAD','OPTIONS','PUT','PATCH','DELETE']);
 const providerNames = new Set(['espn','kalshi','novig','moneypuck','ufcstats']);

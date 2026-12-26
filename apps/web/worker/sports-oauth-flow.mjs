@@ -1,5 +1,6 @@
 import { handleMcp } from './mcp.ts';
 import { traceId } from './diagnostics.ts';
+import { DEVOPS_TOKEN_PATH, DEVOPS_CLIENT, isDevopsBearer, issueDevopsToken, verifyDevopsToken, devopsBearerDenied } from './sports-devops-auth.mjs';
 // Adapted from the deployed DevOps owner consent/PKCE flow. No repository permissions.
 
 // Fixed deployment/client. Never trust Host or callback query parameters for redirects.
@@ -13,7 +14,7 @@ const READ='sports:read';
 const escapeHtml=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const response=(message,status=400)=>new Response(message,{status,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}});
 export const configured=e=>!!(e?.MONEYPUCK_GATEWAY_ACCESS==='enabled'&&credential(e.SPORTS_GITHUB_CLIENT_ID)&&credential(e.SPORTS_GITHUB_CLIENT_SECRET)&&e.OAUTH_KV&&e.MONEYPUCK_MCP);
-export const isSportsOAuthPath=path=>['/mcp','/authorize','/callback','/oauth/token','/.well-known/oauth-authorization-server','/.well-known/oauth-protected-resource','/.well-known/oauth-protected-resource/mcp'].includes(path);
+export const isSportsOAuthPath=path=>['/mcp','/authorize','/callback','/oauth/token',DEVOPS_TOKEN_PATH,'/.well-known/oauth-authorization-server','/.well-known/oauth-protected-resource','/.well-known/oauth-protected-resource/mcp'].includes(path);
 const validGithubIdentity=u=>Number.isSafeInteger(u?.id)&&u.id>0&&typeof u.login==='string'&&u.login.trim().length>0&&u.login.length<=128;
 const validGithubId=id=>typeof id==='string'&&/^[1-9][0-9]{0,15}$/.test(id)&&Number.isSafeInteger(Number(id))&&String(Number(id))===id;
 export const allowedClient=r=>r?.clientId===CLIENT_ID&&r.redirectUri===CLIENT_REDIRECT;
@@ -144,10 +145,17 @@ export async function apiHandler(req,e,ctx){
  // Same existing sports dispatch for every valid identity, including old owner grants.
  return handleMcp(req,fetch,e,true,userId);
 }
-export function createGateway(provider){return {fetch(req,e,ctx){
+export function createGateway(provider){return {async fetch(req,e,ctx){
  const u=new URL(req.url);
  if(u.origin!==ORIGIN)return response('Invalid service origin',404);
  if(!isSportsOAuthPath(u.pathname))return response('Not found',404);
  if(!configured(e))return response('Service not configured or disabled',503);
+ // Separate confidential service grant; ordinary ChatGPT requests still pass
+ // through exactly the existing SDK and immutable GitHub identity checks.
+ if(u.pathname===DEVOPS_TOKEN_PATH)return issueDevopsToken(req,e);
+ if(u.pathname==='/mcp'&&isDevopsBearer(req)){
+  if(!await verifyDevopsToken(req,e))return devopsBearerDenied();
+  return handleMcp(req,fetch,e,true,DEVOPS_CLIENT,true);
+ }
  return provider.fetch(req,e,ctx);
 }};}
