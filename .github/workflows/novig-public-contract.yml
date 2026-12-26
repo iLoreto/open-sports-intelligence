@@ -28,3 +28,6 @@ jobs:
           node-version: '24'
       - name: Verify real production quote response without credentials
         run: node apps/web/scripts/verify-novig-public.mjs production
+
+      - name: Capture bounded NFL winner market and event evidence
+        run: node apps/web/scripts/verify-novig-public.mjs production NFL

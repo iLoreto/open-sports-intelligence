@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inspectMarketPage, probeNovig } from './verify-novig-public.mjs';
+import { inspectMarketPage, probeNovig, probeNflContract } from './verify-novig-public.mjs';
 
 const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 const page = () => ({ items: [{ marketId: id(1), eventId: id(2), marketType: 'MONEY',
@@ -79,4 +79,60 @@ test('zero and one are valid decimal boundary quotes, absent values stay absent'
   const p = page(); p.items[0].outcomes[0].last = '0'; p.items[0].outcomes[1].last = '1.000';
   delete p.items[0].outcomes[0].bid;
   assert.equal(inspectMarketPage(p).quoteFields, 2);
+});
+
+
+const observationTime = 1800000000000;
+const nflPage = () => ({items:[{marketId:id(1),eventId:id(2),marketType:'MONEY',status:'OPEN',
+  startsTs:observationTime+3600000,voids:'FMV',strike:'0',description:'Fixture NFL winner',
+  outcomes:[{outcomeId:id(3),name:'BUF',side:'HOME',status:'TBD',subjectId:id(5),last:'0.58',bid:{price:'0.595',qty:150}},
+    {outcomeId:id(4),name:'KC',side:'AWAY',status:'TBD',subjectId:id(6),last:'0.42',bid:{price:'0.395',qty:250}}]}]});
+const nflEvent = () => ({eventId:id(2),league:'NFL',sport:'FOOTBALL',status:'OPEN_PREGAME',startsTs:observationTime+3600000,description:'Fixture'});
+test('NFL proof captures bounded real-shape fields without inferring approval or transmitting credentials', async () => {
+  const calls=[];
+  const result=await probeNflContract({now:observationTime,fetcher:async (raw,init)=>{
+    const url=new URL(raw);calls.push(url.pathname);
+    assert.equal(url.origin,'https://api.novig.com');
+    assert.equal(init.method,'GET');assert.equal(init.redirect,'error');
+    assert.deepEqual(init.headers,{Accept:'application/json'});
+    assert.ok(init.signal instanceof AbortSignal);
+    if(url.pathname.endsWith('/markets')){
+      assert.equal(url.searchParams.get('league'),'NFL');assert.equal(url.searchParams.get('marketType'),'MONEY');
+      assert.equal(url.searchParams.get('limit'),'5');
+      assert.equal(Number(url.searchParams.get('startsBefore'))-observationTime,7*86400000);
+      return json(nflPage());
+    }
+    assert.equal(url.pathname,'/v3/public/catalog/events/'+id(2));
+    return json({...nflEvent(),privateField:'not logged'});
+  }});
+  assert.equal(result.verifiedShape,true);assert.equal(result.samples.length,1);
+  assert.deepEqual(result.samples[0].market.outcomes[0].bid,{price:'0.595',qty:150});
+  assert.equal(result.samples[0].event.privateField,undefined);
+  assert.equal(calls.length,2);
+});
+test('NFL proof does not verify empty, malformed, missing-bid, crossed or wrong-settlement samples', async()=>{
+  for(const mutate of [
+    p=>p.items.length=0,
+    p=>p.items[0].voids='PUSH',
+    p=>p.items[0].marketType='SPREAD',
+    p=>p.items[0].outcomes[1].side='HOME',
+    p=>delete p.items[0].outcomes[1].bid,
+    p=>p.items[0].outcomes[1].bid.price='0.500',
+    p=>p.items[0].startsTs=observationTime+8*86400000
+  ]){
+    const p=nflPage();mutate(p);let count=0;
+    const result=await probeNflContract({now:observationTime,fetcher:async()=>{count++;return json(p);}});
+    assert.equal(result.verifiedShape,false);assert.equal(count,1);assert.equal(result.eventReads,0);
+  }
+});
+test('NFL proof rejects event identity drift and stops on provider denial or throttling', async()=>{
+  for(const mutate of [e=>e.league='NHL',e=>e.sport='BASKETBALL',e=>e.startsTs++,e=>e.eventId=id(7),e=>e.status='SETTLED']){
+    const e=nflEvent();mutate(e);
+    await assert.rejects(probeNflContract({now:observationTime,fetcher:async raw=>json(raw.includes('/markets?')?nflPage():e)}),/identity/);
+  }
+  for(const status of [403,429]){
+    let count=0;
+    await assert.rejects(probeNflContract({now:observationTime,fetcher:async()=>{count++;return new Response(null,{status});}}),new RegExp('HTTP '+status));
+    assert.equal(count,1);
+  }
 });

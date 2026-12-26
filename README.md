@@ -4,7 +4,7 @@
 
 Software should make people's lives better, not worse.
 
-**Market scanning is manual only.** No automatic market polling or invented 30-minute price history. The current Kalshi scanner works via the configured adapter; Novig supports verified NBA full-game winner quotes. See [architecture](docs/architecture.md) and [master roadmap #106](https://github.com/iLoreto/open-sports-intelligence/issues/106).
+**Market scanning is manual only.** No automatic market polling or invented 30-minute price history. The current Kalshi scanner works via the configured adapter; Novig supports verified NBA and NFL full-game winner quotes. See [architecture](docs/architecture.md) and [master roadmap #106](https://github.com/iLoreto/open-sports-intelligence/issues/106).
 
 ## Start here — sports fans using ChatGPT
 
@@ -21,7 +21,7 @@ The general Sports Radar MCP endpoint is `https://open-sports-intelligence.ilore
 ## Current behavior
 
 - Select a provider and explicitly press **Scan** to request a new market snapshot. The scanner calls `POST /api/markets/scan`.
-- Kalshi and Novig use the shared manual scanner. Novig supports NBA full-game winners only; other leagues return HTTP 501 rather than substitute quotes.
+- Kalshi and Novig use the shared manual scanner. Novig supports NBA and NFL full-game winners only; other leagues return HTTP 501 rather than substitute quotes.
 - Choose the requested ask-price range in the UI. Scans use bounded Kalshi event/market pagination; results can have partial coverage and are **not** a complete simultaneous snapshot of every market.
 - The NBA comparison desk uses ESPN team schedules for completed-game research. The portal's tennis research provider remains unconfigured; the general MCP returns some ATP/WTA scoreboards with documented coverage and payload failures.
 - `GET /api/health` reports `backgroundScanning: false`.
@@ -56,7 +56,7 @@ The Worker uses the existing `open-sports-radar` D1 database to share manual lea
 
 `POST /api/markets/scan?provider=kalshi&min=55&max=70`
 
-This is an explicit, user-initiated operation. The provider and price band are request parameters. The server may reuse a bounded shared snapshot for efficiency; a cache is **not** a background scheduler or a historical archive. Scan freshness, coverage, and provider errors must be represented honestly. `provider=novig` supports only NBA MONEY contracts. Asks are the complement of a valid opposing bid (fees excluded); no opposing bid means no ask. Quotes use a separate 60-second D1 snapshot and respect provider throttling. See [Novig catalog](https://docs.novig.com/api/catalog). The authenticated MCP tool `scan_markets` uses the same scanner, with explicit `provider`, `league`, `min`, and `max` arguments. Supported scan leagues: NBA, NFL, NHL, MLB, WNBA, NCAAF, NCAAM, NCAAV, EPL, La Liga, Serie A and Champions League. Soccer scans are limited to individually verified regulation-time winner/draw contracts; NO on a team win is not necessarily the other team's win. No advancement, totals, BTTS, spreads or player markets.
+This is an explicit, user-initiated operation. The provider and price band are request parameters. The server may reuse a bounded shared snapshot for efficiency; a cache is **not** a background scheduler or a historical archive. Scan freshness, coverage, and provider errors must be represented honestly. `provider=novig` supports only NBA and NFL MONEY contracts (including overtime; NFL final ties settle at 0.500 per outcome, distinct from an FMV void). Asks are the complement of a valid opposing bid (fees excluded); no opposing bid means no ask. Quotes use separate 60-second D1 snapshots per league and a provider-wide rate-limit cooldown. See [Novig catalog](https://docs.novig.com/api/catalog). The authenticated MCP tool `scan_markets` uses the same scanner, with explicit `provider`, `league`, `min`, and `max` arguments. Supported scan leagues: NBA, NFL, NHL, MLB, WNBA, NCAAF, NCAAM, NCAAV, EPL, La Liga, Serie A and Champions League. Soccer scans are limited to individually verified regulation-time winner/draw contracts; NO on a team win is not necessarily the other team's win. No advancement, totals, BTTS, spreads or player markets.
 
 `GET /api/health` reports service health and whether background scanning is enabled.
 

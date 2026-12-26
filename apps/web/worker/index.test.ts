@@ -1298,8 +1298,8 @@ test('Novig scanner fails closed for crossed, missing or ambiguous books and res
   await assert.rejects(run(async()=>Response.json({unexpected:[]})),/Unexpected Novig catalog/);
 });
 
-test('Novig D1 cache is isolated from Kalshi and honors rate-limit cooldown across ranges', async () => {
-  const {sharedScan, NOVIG_SCAN_KEY, SCAN_KEY} = await import('./scan-cache.ts');
+test('Novig D1 cache isolates leagues and Kalshi, and shares provider rate-limit cooldown across ranges', async () => {
+  const {sharedScan, NOVIG_SCAN_KEY, NOVIG_COOLDOWN_KEY, SCAN_KEY} = await import('./scan-cache.ts');
   const {DatabaseSync} = await import('node:sqlite');
   const {readFileSync} = await import('node:fs');
   const sqlite = new DatabaseSync(':memory:');
@@ -1311,11 +1311,62 @@ test('Novig D1 cache is isolated from Kalshi and honors rate-limit cooldown acro
   const base={source:'fixture',provider:'novig',scannedAt:new Date(now).toISOString(),sportsEvents:0,pagesScanned:1,nestedMarkets:0,quotedMarkets:0,fetchedMarkets:0,partialCoverage:true,note:'rate limited',markets:[],rateLimited:true,retryAfterSeconds:90};
   try {
     await sharedScan(DB,1,99,async()=>({...base,provider:'kalshi',rateLimited:false,retryAfterSeconds:undefined}),{scope:'nba',now:()=>now});
+    const nfl=await sharedScan(DB,1,99,async()=>({...base,rateLimited:false,retryAfterSeconds:undefined,note:'NFL independently cached'}),{scope:'nfl',provider:'novig',now:()=>now});
+    assert.equal(nfl.cache.status,'miss');
     const first=await sharedScan(DB,1,99,async()=>{calls++;return base},{scope:'nba',provider:'novig',now:()=>now});
     assert.equal(first.cache.status,'miss'); assert.equal(first.cache.ttlSeconds,90);
     now+=61000;
     const second=await sharedScan(DB,50,72,async()=>{throw Error('cooldown must prevent requests')},{scope:'nba',provider:'novig',now:()=>now});
     assert.equal(second.cache.status,'hit'); assert.equal(second.cache.ageSeconds,61); assert.equal(calls,1);
-    assert.deepEqual(sqlite.prepare('SELECT cache_key FROM scan_cache ORDER BY cache_key').all().map(x=>x.cache_key),[SCAN_KEY+':nba',NOVIG_SCAN_KEY+':nba']);
+    const crossLeague=await sharedScan(DB,1,99,async()=>{throw Error('provider cooldown must prevent NFL requests')},{scope:'nfl',provider:'novig',now:()=>now});
+    assert.equal(crossLeague.rateLimited,true);assert.equal(crossLeague.markets.length,0);
+    assert.deepEqual(sqlite.prepare('SELECT cache_key FROM scan_cache ORDER BY cache_key').all().map(x=>x.cache_key),[SCAN_KEY+':nba',NOVIG_COOLDOWN_KEY,NOVIG_SCAN_KEY+':nba',NOVIG_SCAN_KEY+':nfl']);
   } finally {sqlite.close()}
+});
+
+test('Novig NFL uses captured full-game MONEY shape, exact ESPN sides, tie settlement and web/MCP parity', async t => {
+  const startsTs = Date.now()+3600000;
+  const market = {...{"marketId":"01a27f7c-d530-7c51-b496-b65a24c20404","eventId":"01a27f7c-d473-7a20-8def-f242ab10a69a","marketType":"MONEY","status":"OPEN","startsTs":1798506900000,"voids":"FMV","strike":"0","description":"DET","outcomes":[{"outcomeId":"01a27f7c-d530-7c51-b496-b661e12ef54d","name":"DET","side":"HOME","status":"TBD","subjectId":"6a8b85f2-5a77-4176-908e-a58095dc5a80","last":"0.72","bid":{"price":"0.715","qty":110030}},{"outcomeId":"01a27f7c-d530-7c51-b496-b67eb9bf861f","name":"NYG","side":"AWAY","status":"TBD","subjectId":"c8b340dd-4d70-4334-8e82-aa470f1f7b21","last":"0.28","bid":{"price":"0.28","qty":1453326}}]},startsTs};
+  const event = {...{"eventId":"01a27f7c-d473-7a20-8def-f242ab10a69a","league":"NFL","sport":"FOOTBALL","status":"OPEN_PREGAME","startsTs":1798506900000,"description":"New York Giants @ Detroit Lions"},startsTs};
+  const game = {id:'401873155',date:new Date(startsTs).toISOString(),status:{type:{state:'pre',completed:false}},competitions:[{competitors:[{"homeAway":"home","team":{"id":"8","displayName":"Detroit Lions","abbreviation":"DET"}},{"homeAway":"away","team":{"id":"19","displayName":"New York Giants","abbreviation":"NYG"}}]}]};
+  const calls=t.mock.method(globalThis,'fetch',async (input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=new URL(String(input));
+    if(url.hostname==='site.api.espn.com'){assert.match(url.pathname,/football\/nfl\/scoreboard/);return Response.json({events:[game]});}
+    assert.equal(url.hostname,'api.novig.com');assert.equal(init?.method,'GET');
+    if(url.pathname.endsWith('/markets')){
+      assert.equal(url.searchParams.get('league'),'NFL');assert.equal(url.searchParams.get('marketType'),'MONEY');
+      return Response.json({items:[market]});
+    }
+    assert.equal(url.pathname,'/v3/public/catalog/events/'+market.eventId);
+    return Response.json(event);
+  });
+  const web=await worker.fetch(request('/api/markets/scan?provider=novig&league=nfl&min=1&max=99','POST'),{ASSETS:assets});
+  assert.equal(web.status,200);
+  const data=await web.json() as any;
+  assert.equal(data.partialCoverage,false);
+  assert.deepEqual(data.markets.map((x:any)=>[x.side,x.askCents,x.novigQuote.ask]),[['AWAY',28.5,'0.285'],['HOME',72,'0.720']]);
+  assert.ok(data.markets.every((x:any)=>x.espnGameId==='401873155'&&x.novigQuote.league==='NFL'&&x.novigQuote.marketType==='MONEY'&&x.novigQuote.voids==='FMV'&&x.novigQuote.settlement.includes('final tie pays 0.500')));
+  const rpc=await mcpRequest('tools/call',{name:'scan_markets',arguments:{provider:'novig',league:'nfl',min:1,max:99}});
+  const result=(await rpc.json() as any).result;
+  assert.equal(result.isError,false);
+  const normalize=(x:any)=>({...x,scannedAt:null,cache:{...x.cache,ageSeconds:0},markets:x.markets.map((m:any)=>({...m,novigQuote:{...m.novigQuote,fetchedAt:null}}))});
+  assert.deepEqual(normalize(JSON.parse(result.content[0].text)),normalize(data));
+  assert.equal(calls.mock.callCount(),10);
+});
+
+test('NFL rejects PUSH/segment/other-sport markets, completed games and cross-league aliases', async () => {
+  const {fetchNovigSnapshot}=await import('./novig-scan.ts');
+  const now=Date.now(),startsTs=now+3600000;
+  const market={...{"marketId":"01a27f7c-d530-7c51-b496-b65a24c20404","eventId":"01a27f7c-d473-7a20-8def-f242ab10a69a","marketType":"MONEY","status":"OPEN","startsTs":1798506900000,"voids":"FMV","strike":"0","description":"DET","outcomes":[{"outcomeId":"01a27f7c-d530-7c51-b496-b661e12ef54d","name":"DET","side":"HOME","status":"TBD","subjectId":"6a8b85f2-5a77-4176-908e-a58095dc5a80","last":"0.72","bid":{"price":"0.715","qty":110030}},{"outcomeId":"01a27f7c-d530-7c51-b496-b67eb9bf861f","name":"NYG","side":"AWAY","status":"TBD","subjectId":"c8b340dd-4d70-4334-8e82-aa470f1f7b21","last":"0.28","bid":{"price":"0.28","qty":1453326}}]},startsTs};
+  const event={...{"eventId":"01a27f7c-d473-7a20-8def-f242ab10a69a","league":"NFL","sport":"FOOTBALL","status":"OPEN_PREGAME","startsTs":1798506900000,"description":"New York Giants @ Detroit Lions"},startsTs};
+  const game={id:'401873155',date:new Date(startsTs).toISOString(),status:{type:{state:'pre',completed:false}},competitions:[{competitors:[{"homeAway":"home","team":{"id":"8","displayName":"Detroit Lions","abbreviation":"DET"}},{"homeAway":"away","team":{"id":"19","displayName":"New York Giants","abbreviation":"NYG"}}]}]};
+  const run=(m:any,e:any,g=game)=>fetchNovigSnapshot([g],now,AbortSignal.timeout(5000),async input=>Response.json(String(input).includes('/markets?')?{items:[m]}:e),'nfl');
+  assert.equal((await run({...market,voids:'PUSH'},event)).markets.length,0);
+  assert.equal((await run({...market,marketType:'MONEY_1H'},event)).markets.length,0);
+  assert.equal((await run(market,{...event,sport:'BASKETBALL'})).markets.length,0);
+  assert.equal((await run(market,{...event,league:'NBA'})).markets.length,0);
+  assert.equal((await run(market,event,{...game,status:{type:{state:'post',completed:true}}})).markets.length,0);
+  const wrong=structuredClone(market);wrong.outcomes[0].name='GSW';
+  const wrongGame=structuredClone(game);wrongGame.competitions[0].competitors[0].team.id='9';
+  assert.equal((await run(wrong,event,wrongGame)).markets.length,0);
 });
