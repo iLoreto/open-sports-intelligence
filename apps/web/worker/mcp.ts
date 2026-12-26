@@ -1,3 +1,4 @@
+import { analyzeMatchup, matchupLeagues } from './analysis-contract.ts';
 import { getUfcStatsFighter, type UFCStatsAutoEnv } from '../../sports-mcp-core/ufcstats-auto.ts';
 import { readUfcStatsSnapshot, initializeUfcStatsSchema, ufcStatsSchemaStatus, type UFCStatsStorage } from '../../sports-mcp-core/ufcstats-service.ts';
 import { tools as moneyPuckTools } from '../../moneypuck-mcp/index.ts';
@@ -16,6 +17,7 @@ function tool(name: string, description: string, properties: Record<string, unkn
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } };
 }
 const tools = [
+  tool('analyze_matchup', 'Same ESPN matchup analysis as the portal: recent form, head-to-head, standings and available injuries. No calibrated probabilities or confirmed lineups. Report retrieval time and partial history.', { league: {type:'string',enum:matchupLeagues}, eventId:id }, ['league','eventId']),
   tool('get_scoreboard', 'Fetch ESPN scores and event status for one league/date. ATP/WTA may omit Challenger and ITF events.', { league, date }, ['league', 'date']),
   tool('get_schedule', 'Fetch ESPN fixtures for a specific league/date, including scheduled and completed events.', { league, date }, ['league', 'date']),
   tool('get_game_stats', 'Fetch ESPN event summary and available statistics. For UFC, supply the league-local date and card or fight ID from get_scoreboard; returns scoreboard metadata only, not detailed fight statistics.', { league, eventId: id, date: { ...date, description: 'Required for UFC card/fight lookup; omit for other leagues' } }, ['league', 'eventId']),
@@ -73,6 +75,10 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
   const schema = definition.inputSchema;
   if (Object.keys(args).some(k => !Object.hasOwn(schema.properties, k)) || schema.required.some(k => !Object.hasOwn(args, k)))
     return result({ error: 'Invalid tool arguments' }, true);
+  if (name === 'analyze_matchup') {
+    const response = await analyzeMatchup(args.league,args.eventId,AbortSignal.timeout(90_000),correlationId);
+    return result(response.value,response.status !== 200);
+  }
   if (name === 'scan_markets') {
     if (typeof args.provider !== 'string' || !['kalshi','novig'].includes(args.provider) ||
         typeof args.league !== 'string' || !(scanLeagues as readonly string[]).includes(args.league) ||
