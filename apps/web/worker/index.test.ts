@@ -476,6 +476,7 @@ test('premium deep-dive endpoint fails closed without verified entitlement', asy
 test('premium team deep dive uses ESPN schedules, charts, and ten-game samples', async t => {
   const logs:Record<string,unknown>[]=[];
   t.mock.method(console,'log',(entry:Record<string,unknown>)=>logs.push(entry));
+  const fixtureNow=Date.now();
   const competitors=[{team:{id:'1',displayName:'Alpha'},homeAway:'home',score:'3'},{team:{id:'2',displayName:'Beta'},homeAway:'away',score:'1'}];
   const events=Array.from({length:12},(_,i)=>({id:String(1000+i),date:new Date(Date.now()-(i+1)*86400000).toISOString(),
     status:{type:{completed:true}},competitions:[{competitors}]}));
@@ -483,7 +484,7 @@ test('premium team deep dive uses ESPN schedules, charts, and ten-game samples',
   t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL)=>{
     const url=String(input);calls.push(url);
     assert.match(url,/^https:\/\/site\.api\.espn\.com\//);
-    if(url.includes('/summary?'))return Response.json({header:{season:{year:2026},competitions:[{date:new Date(Date.now()+86400000).toISOString(),competitors}]},injuries:[]});
+    if(url.includes('/summary?'))return Response.json({header:{season:{year:2026},competitions:[{date:new Date(fixtureNow+86400000).toISOString(),competitors}]},injuries:[]});
     if(url.includes('/schedule'))return Response.json({events});
     if(url.includes('/standings'))return Response.json({});
     throw Error('Unexpected endpoint');
@@ -504,7 +505,18 @@ test('premium team deep dive uses ESPN schedules, charts, and ten-game samples',
   const anonymous=new Request('https://example.test/api/games/deep-dive?league=champions&game=123');
   const free=await worker.fetch(anonymous,{ASSETS:assets,DEEP_DIVE_ACCESS:'free'});
   assert.equal(free.status,200);
-  assert.equal((await free.json() as any).teams[0].last10.sample,10);
+  const web=await free.json() as any;
+  assert.equal(web.teams[0].last10.sample,10);
+  const rpc=new Request('https://example.test/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'deep_dive_matchup',arguments:{league:'champions',eventId:'123'}}})});
+  const denied=await handleMcp(rpc.clone(),fetch,{DEEP_DIVE_ACCESS:'paid'},true);
+  assert.ok((await denied.json() as any).error);
+  const allowed=await handleMcp(rpc,fetch,{DEEP_DIVE_ACCESS:'free'},true);
+  const payload=(await allowed.json() as any).result;
+  assert.equal(payload.isError,false);
+  const {fetchedAt:mt,...mr}=JSON.parse(payload.content[0].text);
+  const {fetchedAt:wt,...wr}=web;
+  assert.deepEqual(mr,wr);
+  assert.match(web.reportFingerprint,/^[a-f0-9]{64}$/);
   assert.equal((await worker.fetch(anonymous,{ASSETS:assets,DEEP_DIVE_ACCESS:'paid'})).status,503);
 });
 
