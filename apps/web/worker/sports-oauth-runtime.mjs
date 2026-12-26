@@ -9,6 +9,7 @@ import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 const dir=await mkdtemp(join(process.cwd(),'.sports-oauth-test-'));
 const origin='https://open-sports-intelligence.iloreto97.workers.dev';
+const clientSecret='a'.repeat(64),signingSecret='b'.repeat(64);
 let worker,logs='';
 try{
  const probe=createServer();
@@ -20,7 +21,7 @@ try{
  "const origin="+JSON.stringify(origin)+";",
  "export default {async fetch(req,env,ctx){",
  "const u=new URL(req.url);if(u.pathname==='/ready')return new Response('ready');",
- "return web.fetch(new Request(origin+u.pathname+u.search,req),{...env,MONEYPUCK_GATEWAY_ACCESS:'enabled',SPORTS_GITHUB_CLIENT_ID:'dummy-id',SPORTS_GITHUB_CLIENT_SECRET:'dummy-secret',MONEYPUCK_MCP:{callTool(){throw Error('Unauthorized provider invocation');}},ASSETS:{fetch(){return new Response('unexpected asset',{status:500});}}},ctx);",
+ "return web.fetch(new Request(origin+u.pathname+u.search,req),{...env,MONEYPUCK_GATEWAY_ACCESS:'enabled',SPORTS_GITHUB_CLIENT_ID:'dummy-id',SPORTS_GITHUB_CLIENT_SECRET:'dummy-secret',SPORTS_DEVOPS_DIAGNOSTICS_ACCESS:'enabled',SPORTS_RADAR_DEVOPS_CLIENT_SECRET: "+JSON.stringify(clientSecret)+",SPORTS_RADAR_DEVOPS_SIGNING_SECRET: "+JSON.stringify(signingSecret)+",DEEP_DIVE_ACCESS:'free',SPORTS_CLIENT_RATE_LIMIT:{async limit(){return {success:true}}},SPORTS_PROVIDER_RATE_LIMIT:{async limit(){return {success:false}}},MONEYPUCK_MCP:{callTool(){throw Error('Unauthorized provider invocation');}},ASSETS:{fetch(){return new Response('unexpected asset',{status:500});}}},ctx);",
  "}};"
  ].join('\n'));
  worker=spawn('npx',['--no-install','wrangler','dev','--config',join(dir,'wrangler.json'),'--local','--ip','127.0.0.1','--port',String(port),'--persist-to',join(dir,'state')],{detached:true,stdio:['ignore','pipe','pipe'],env:{...process.env,WRANGLER_SEND_METRICS:'false'}});
@@ -39,5 +40,22 @@ try{
  const legacy=await rpc('tools/list',{},undefined,'/mcp/owner');assert.equal(legacy.status,404,legacy.body);
  const metadata=await fetch(base+'/.well-known/oauth-protected-resource/mcp',{signal:AbortSignal.timeout(10000)});assert.equal(metadata.status,200,await metadata.clone().text());assert.equal((await metadata.json()).resource,origin+'/mcp');
  const health=await fetch(base+'/health',{signal:AbortSignal.timeout(10000)});assert.deepEqual(await health.json(),{status:'ok'});
- console.log('workerd OAuth smoke: 8 scenarios passed');
+ // Real Workers crypto and the canonical Worker route, no external requests.
+ const exchange=async(secret,scope='sports:diagnostics')=>fetch(base+'/oauth/devops/token',{method:'POST',
+  headers:{Authorization:'Basic '+btoa('iloreto-devops:'+secret),'Content-Type':'application/x-www-form-urlencoded'},
+  body:new URLSearchParams({grant_type:'client_credentials',scope,resource:origin+'/mcp'}),signal:AbortSignal.timeout(15000)});
+ const invalid=await exchange('c'.repeat(64));assert.equal(invalid.status,401);await invalid.body?.cancel();
+ const wrongScope=await exchange(clientSecret,'sports:read');assert.equal(wrongScope.status,400);await wrongScope.body?.cancel();
+ const issued=await exchange(clientSecret);assert.equal(issued.status,200);assert.equal(issued.headers.get('Cache-Control'),'no-store');
+ assert.match(issued.headers.get('X-Sports-Request-Id')??'',/^[0-9a-f-]{36}$/);
+ const {access_token,scope,expires_in}=await issued.json();assert.equal(scope,'sports:diagnostics');assert.equal(expires_in,300);
+ const svc='Bearer '+access_token;
+ const serviceList=await rpc('tools/list',{},svc);assert.equal(serviceList.status,200,serviceList.body);
+ assert.deepEqual(JSON.parse(serviceList.body).result.tools.map(x=>x.name).sort(),['analyze_matchup','deep_dive_matchup','deep_dive_teams','get_scoreboard']);
+ const deniedSvc=await rpc('tools/call',{name:'moneypuck_get_dataset_status',arguments:{}},svc);
+ assert.equal(JSON.parse(deniedSvc.body).error.code,-32601);
+ const throttled=await rpc('tools/call',{name:'get_scoreboard',arguments:{league:'nba',date:'20261226'}},svc);
+ assert.equal(JSON.parse(JSON.parse(throttled.body).result.content[0].text).code,'RATE_LIMITED');
+ const tampered=await rpc('tools/list',{},svc.slice(0,-1)+(svc.endsWith('0')?'1':'0'));assert.equal(tampered.status,401);
+ console.log('workerd OAuth smoke: human anonymous checks and dedicated service grant checks passed');
 }finally{if(worker?.pid){try{process.kill(-worker.pid,'SIGTERM');}catch{}await Promise.race([new Promise(resolve=>worker.once('exit',resolve)),sleep(3000)]);}await rm(dir,{recursive:true,force:true});}

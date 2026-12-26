@@ -328,3 +328,149 @@ test('deployment declares four independent one-minute admission bindings without
    SPORTS_PROVIDER_RATE_LIMIT:{limit:120,period:60},SPORTS_HEAVY_RATE_LIMIT:{limit:30,period:60}});
  assert.equal(new Set(cfg.ratelimits.map(x=>x.namespace_id)).size,4);
 });
+
+// Synthetic service credentials: never use production secrets in fixtures.
+const DIAG_CLIENT_SECRET='a'.repeat(64),DIAG_SIGNING_SECRET='b'.repeat(64);
+const diagEnv={...e,DEEP_DIVE_ACCESS:'free',SPORTS_DEVOPS_DIAGNOSTICS_ACCESS:'enabled',
+ SPORTS_RADAR_DEVOPS_CLIENT_SECRET:DIAG_CLIENT_SECRET,SPORTS_RADAR_DEVOPS_SIGNING_SECRET:DIAG_SIGNING_SECRET};
+const diagForm={grant_type:'client_credentials',scope:'sports:diagnostics',resource:RESOURCE};
+const tokenReq=({form=diagForm,secret=DIAG_CLIENT_SECRET,client='iloreto-devops',authorization,origin,path='/oauth/devops/token',method='POST',contentType='application/x-www-form-urlencoded',raw}={})=>
+ new Request(ORIGIN+path,{method,headers:{Authorization:authorization??'Basic '+btoa(client+':'+secret),'Content-Type':contentType,...(origin?{Origin:origin}:{})},
+  ...(method==='POST'?{body:raw??new URLSearchParams(form).toString()}: {})});
+const serviceRpc=(access,method='tools/list',params={},headers={})=>new Request(RESOURCE,{method:'POST',headers:{
+ 'Content-Type':'application/json',Authorization:'Bearer '+access,...headers},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+const diagGateway=createGateway({fetch(){return new Response('SDK fallback',{status:401});}});
+test('service OAuth token is disabled by default, independently configured, exact confidential client and fixed resource/scope',async()=>{
+ for(const env of [e,{...diagEnv,SPORTS_DEVOPS_DIAGNOSTICS_ACCESS:'disabled'},{...diagEnv,SPORTS_RADAR_DEVOPS_CLIENT_SECRET:undefined},
+  {...diagEnv,SPORTS_RADAR_DEVOPS_SIGNING_SECRET:'weak'},{...diagEnv,SPORTS_RADAR_DEVOPS_SIGNING_SECRET:DIAG_CLIENT_SECRET}]){
+  assert.equal((await diagGateway.fetch(tokenReq(),env,{})).status,503);
+ }
+ for(const args of [{secret:'c'.repeat(64)},{client:'someone-else'},{authorization:'Bearer '+DIAG_CLIENT_SECRET},{authorization:'Basic !!'}]){
+  const r=await diagGateway.fetch(tokenReq(args),diagEnv,{});
+  assert.equal(r.status,401);assert.equal((await r.json()).error,'invalid_client');assert.match(r.headers.get('WWW-Authenticate'),/^Basic/);
+ }
+ for(const args of [{form:{...diagForm,scope:'sports:read'}},{form:{...diagForm,scope:'sports:diagnostics sports:read'}},
+  {form:{...diagForm,resource:ORIGIN+'/api/health'}},{form:{...diagForm,grant_type:'refresh_token'}},
+  {form:{...diagForm,client_secret:DIAG_CLIENT_SECRET}},{raw:new URLSearchParams(diagForm)+'&scope=sports:read'},{raw:'x'.repeat(2049)}])
+  assert.equal((await diagGateway.fetch(tokenReq(args),diagEnv,{})).status,400);
+ assert.equal((await diagGateway.fetch(tokenReq({origin:'https://evil.example'}),diagEnv,{})).status,403);
+ assert.equal((await diagGateway.fetch(tokenReq({method:'GET'}),diagEnv,{})).status,405);
+ assert.equal((await diagGateway.fetch(tokenReq({contentType:'application/json'}),diagEnv,{})).status,415);
+ assert.equal((await diagGateway.fetch(tokenReq({path:'/oauth/devops/token?secret=x'}),diagEnv,{})).status,404);
+ const r=await diagGateway.fetch(tokenReq(),diagEnv,{});assert.equal(r.status,200);
+ assert.equal(r.headers.get('Cache-Control'),'no-store');assert.equal(r.headers.get('Pragma'),'no-cache');
+ const grant=await r.json();assert.equal(grant.token_type,'Bearer');assert.equal(grant.scope,'sports:diagnostics');assert.equal(grant.expires_in,300);
+ assert.match(grant.access_token,/^srd1\.\d{10}\.\d{10}\.[a-f0-9]{32}\.[a-f0-9]{64}$/);assert.equal(Object.hasOwn(grant,'refresh_token'),false);
+ assert.doesNotMatch(JSON.stringify(grant),new RegExp(DIAG_CLIENT_SECRET+'|'+DIAG_SIGNING_SECRET));
+ const next=await (await diagGateway.fetch(tokenReq(),diagEnv,{})).json();assert.notEqual(next.access_token,grant.access_token);
+});
+test('service OAuth token expiry, tampering, rotation, audience and admission fail closed',async()=>{
+ const {issueDevopsToken,verifyDevopsToken}=await import('./sports-devops-auth.mjs');
+ const now=1800000000;
+ const token=(await (await issueDevopsToken(tokenReq(),diagEnv,now)).json()).access_token;
+ assert.equal(await verifyDevopsToken(serviceRpc(token),diagEnv,now),true);
+ assert.equal(await verifyDevopsToken(serviceRpc(token),diagEnv,now+299),true);
+ assert.equal(await verifyDevopsToken(serviceRpc(token),diagEnv,now+300),false);
+ assert.equal(await verifyDevopsToken(serviceRpc(token),diagEnv,now-1),false);
+ assert.equal(await verifyDevopsToken(serviceRpc(token.slice(0,-1)+(token.endsWith('0')?'1':'0')),diagEnv,now),false);
+ for(const changed of [{SPORTS_RADAR_DEVOPS_CLIENT_SECRET:'c'.repeat(64)},{SPORTS_RADAR_DEVOPS_SIGNING_SECRET:'d'.repeat(64)},{SPORTS_DEVOPS_DIAGNOSTICS_ACCESS:'disabled'}])
+  assert.equal(await verifyDevopsToken(serviceRpc(token),{...diagEnv,...changed},now),false);
+ assert.equal(await verifyDevopsToken(new Request(ORIGIN+'/api/health',{headers:{Authorization:'Bearer '+token}}),diagEnv,now),false);
+ for(const [limiter,status] of [[undefined,503],[{limit:async()=>({success:false})},429],[{limit:async()=>{throw Error('secret');}},503]]){
+  const r=await issueDevopsToken(tokenReq(),{...diagEnv,SPORTS_CLIENT_RATE_LIMIT:limiter},now);
+  assert.equal(r.status,status);assert.equal(r.headers.get('Retry-After'),'60');assert.doesNotMatch(await r.text(),/secret/);
+ }
+ const keys=[];
+ const r=await issueDevopsToken(tokenReq(),{...diagEnv,SPORTS_CLIENT_RATE_LIMIT:{limit:async({key})=>{keys.push(key);return {success:keys.length===1};}}},now);
+ assert.equal(r.status,429);assert.equal(keys.length,2);assert.match(keys[0],/^devops-token-ip:[a-f0-9]{64}$/);assert.equal(keys[1],'devops-token-client:iloreto-devops');
+});
+test('service grants cannot impersonate a GitHub user, initialize storage, discover or call non-diagnostic tools; use shared rate limits',async t=>{
+ const keys=[];let providerCalls=0,dbCalls=0,moneyCalls=0;
+ const env={...diagEnv,DB:{prepare(){dbCalls++;throw Error('diagnostic storage write');}},
+  MONEYPUCK_MCP:{callTool(){moneyCalls++;throw Error('unauthorized provider');}},
+  SPORTS_CLIENT_RATE_LIMIT:{limit:async({key})=>{keys.push(key);return {success:true};}}};
+ const upstream=t.mock.method(globalThis,'fetch',async(url,init)=>{providerCalls++;assert.equal(new URL(String(url)).hostname,'site.api.espn.com');assert.equal(new Headers(init?.headers).get('Authorization'),null);return Response.json({events:[]});});
+ const grant=await (await diagGateway.fetch(tokenReq(),env,{})).json();
+ const access=grant.access_token;
+ const list=await diagGateway.fetch(serviceRpc(access),env,{});
+ assert.equal(list.status,200);
+ const tools=(await list.json()).result.tools;
+ assert.deepEqual(tools.map(x=>x.name).sort(),['analyze_matchup','deep_dive_matchup','deep_dive_teams','get_scoreboard']);
+ assert.ok(tools.every(x=>x.annotations.readOnlyHint===true&&x._meta.securitySchemes[0].scopes[0]==='sports:diagnostics'));
+ assert.equal((await diagGateway.fetch(serviceRpc(access,'initialize',{protocolVersion:'2025-11-25'}),env,{})).status,200);
+ assert.equal(dbCalls,0);
+ for(const name of ['scan_markets','get_health','get_ufcstats_fighter','get_ufcstats_snapshot','moneypuck_get_dataset_status','get_game_stats']){
+  const r=await diagGateway.fetch(serviceRpc(access,'tools/call',{name,arguments:{}}),env,{});
+  assert.equal((await r.json()).error.code,-32601);
+ }
+ assert.equal(providerCalls,0);assert.equal(moneyCalls,0);
+ const score={name:'get_scoreboard',arguments:{league:'nba',date:'20261225'}};
+ const result=await diagGateway.fetch(serviceRpc(access,'tools/call',score,{'X-Owner-Id':'6209829'}),env,{});
+ assert.equal((await result.json()).result.isError,false);
+ assert.equal(providerCalls,1);
+ assert.equal(keys.length,3);assert.match(keys.at(-1),/^[a-f0-9]{64}$/);
+ const blocked=await diagGateway.fetch(serviceRpc(access,'tools/call',score),{...env,SPORTS_PROVIDER_RATE_LIMIT:{limit:async()=>({success:false})}},{});
+ assert.equal(JSON.parse((await blocked.json()).result.content[0].text).code,'RATE_LIMITED');
+ assert.equal(providerCalls,1);
+ const gated=await diagGateway.fetch(serviceRpc(access,'tools/list'),{...env,DEEP_DIVE_ACCESS:'disabled'},{});
+ assert.deepEqual((await gated.json()).result.tools.map(x=>x.name).sort(),['analyze_matchup','get_scoreboard']);
+ const denyDeep=await diagGateway.fetch(serviceRpc(access,'tools/call',{name:'deep_dive_matchup',arguments:{league:'nba',eventId:'123'}}),{...env,DEEP_DIVE_ACCESS:'disabled'},{});
+ assert.ok((await denyDeep.json()).error);
+ const forged=await diagGateway.fetch(serviceRpc(access.slice(0,-1)+(access.endsWith('0')?'1':'0')),env,{});
+ assert.equal(forged.status,401);assert.match(forged.headers.get('WWW-Authenticate'),/^Bearer/);
+ const disabled=await diagGateway.fetch(serviceRpc(access),{...env,SPORTS_DEVOPS_DIAGNOSTICS_ACCESS:'disabled'},{});
+ assert.equal(disabled.status,401);
+ // A service token cannot use the SDK user handler, nor does it affect any
+ // existing valid human grant's full catalog.
+ assert.equal((await apiHandler(serviceRpc(access),env,{auth:{...validAuth,clientId:'iloreto-devops',scope:['sports:diagnostics']}})).status,403);
+ const human=await apiHandler(rpc('tools/list'),env,{auth:validAuth,props:{ownerId:6209829}});
+ assert.ok((await human.json()).result.tools.some(t=>t.name==='scan_markets'));
+ assert.equal(dbCalls,0);assert.equal(moneyCalls,0);assert.equal(upstream.mock.callCount(),1);
+});
+
+test('DevOps obtains a real scoped token then runs scoreboard and all three shared API/MCP parity cases against a frozen ESPN fixture',async t=>{
+ const {verifyParity,smokeRadar}=await import('../../devops-mcp/radar-parity.mjs');
+ const {default:web}=await import('./index.ts');
+ const competitors=[{team:{id:'27',displayName:'Washington'},homeAway:'home',score:'103'},{team:{id:'22',displayName:'Portland'},homeAway:'away',score:'101'}];
+ const events=Array.from({length:20},(_,i)=>({id:String(1000+i),date:new Date(Date.UTC(2025,0,25-i)).toISOString(),status:{type:{completed:true}},competitions:[{competitors}]}));
+ const env={...diagEnv,ASSETS:{fetch(){throw Error('unexpected asset');}}};
+ const requests=[];
+ t.mock.method(globalThis,'fetch',async(input,init)=>{
+  const url=new URL(String(input));assert.equal(new Headers(init?.headers).get('Authorization'),null);
+  assert.ok(url.hostname==='site.api.espn.com');assert.ok(url.pathname.includes('/basketball/nba/'));
+  if(url.pathname.endsWith('/scoreboard'))return Response.json({events:[{id:'123'}]});
+  if(url.pathname.endsWith('/summary'))return Response.json({header:{season:{year:2026},competitions:[{date:'2026-12-31T00:00:00Z',competitors}]},injuries:[]});
+  if(url.pathname.endsWith('/schedule'))return Response.json({events});
+  if(/\/teams\/(27|wsh)$/.test(url.pathname))return Response.json({team:competitors[0].team});
+  if(/\/teams\/(22|por)$/.test(url.pathname))return Response.json({team:competitors[1].team});
+  if(url.pathname.endsWith('/standings'))return Response.json({});
+  if(url.pathname.endsWith('/injuries'))return Response.json({injuries:[]});
+  throw Error('Unexpected fixture endpoint');
+ });
+ const transport=async(url,init)=>{
+  const request=new Request(url,init),path=new URL(url).pathname;
+  requests.push({path,authorization:request.headers.get('Authorization')});
+  // The real OAuth SDK is exercised in the separate workerd test. This
+  // fixture uses the same gateway wrapper's signed service authorization.
+  if(path==='/mcp'||path==='/oauth/devops/token')return diagGateway.fetch(request,env,{});
+  return web.fetch(request,env);
+ };
+ const clientEnv={SPORTS_RADAR_DEVOPS_CLIENT_SECRET:DIAG_CLIENT_SECRET};
+ const smoke=await smokeRadar({league:'nba',date:'20261226'},clientEnv,transport);
+ assert.equal(smoke.status,'PASS');assert.equal(smoke.mcp.events,1);
+ for(const args of [
+  {kind:'analyze_matchup',league:'nba',eventId:'123'},
+  {kind:'deep_dive_matchup',league:'nba',eventId:'123'},
+  {kind:'deep_dive_teams',league:'nba',leftTeamId:'27',rightTeamId:'22',portalLeftId:'30',portalRightId:'25',sample:'10'}
+ ]){
+  const result=await verifyParity(args,clientEnv,transport);
+  assert.equal(result.status,'MATCH',JSON.stringify(result));
+  assert.equal(result.matches.snapshot,true);assert.equal(result.matches.normalizedReport,true);
+  assert.equal(result.api.snapshotId,result.mcp.snapshotId);
+  assert.equal(result.api.reportFingerprint,result.mcp.reportFingerprint);
+ }
+ assert.equal(requests.filter(r=>r.path==='/oauth/devops/token').length,4);
+ assert.ok(requests.filter(r=>r.path.startsWith('/api/')).every(r=>r.authorization===null));
+ assert.ok(requests.filter(r=>r.path==='/mcp').every(r=>r.authorization?.startsWith('Bearer srd1.')));
+ assert.equal(new Set(requests.filter(r=>r.path==='/mcp').map(r=>r.authorization)).size,4);
+});

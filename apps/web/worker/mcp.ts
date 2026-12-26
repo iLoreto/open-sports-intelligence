@@ -21,6 +21,8 @@ function tool(name: string, description: string, properties: Record<string, unkn
 const deepDiveTool=tool('deep_dive_matchup','Portal deep dive for an ESPN event. Available in free preview mode only. Historical directional assessment, not calibrated probability.',{league:{type:'string',enum:Object.keys(espnDeepDiveSports)},eventId:id},['league','eventId']);
 const teamDeepDiveTool=tool('deep_dive_teams','Historical team comparison without a scheduled event. Use ESPN numeric team IDs, not portal NBA IDs. Free preview only; no calibrated probabilities.',{league:{type:'string',enum:Object.keys(espnDeepDiveSports)},leftTeamId:id,rightTeamId:id,sample:{type:'integer',enum:[5,10,20]}},['league','leftTeamId','rightTeamId','sample']);
 const deepDiveTools=[deepDiveTool,teamDeepDiveTool];
+// Only these read-only provider calls are in the operator-authorized service grant.
+const diagnosticsTools=new Set(['get_scoreboard','analyze_matchup','deep_dive_matchup','deep_dive_teams']);
 const tools = [
   tool('analyze_matchup', 'Same ESPN matchup analysis as the portal: recent form, head-to-head, standings and available injuries. No calibrated probabilities or confirmed lineups. Report retrieval time and partial history.', { league: {type:'string',enum:matchupLeagues}, eventId:id }, ['league','eventId']),
   tool('get_scoreboard', 'Fetch ESPN scores and event status for one league/date. ATP/WTA may omit Challenger and ITF events.', { league, date }, ['league', 'date']),
@@ -142,7 +144,7 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
   return result(response.value, !response.ok);
 }
 
-export async function handleMcp(request: Request, fetcher: typeof fetch = fetch, env:MoneyPuckGateway={},sportsAuthorized=false,githubUserId?:string): Promise<Response> {
+export async function handleMcp(request: Request, fetcher: typeof fetch = fetch, env:MoneyPuckGateway={},sportsAuthorized=false,githubUserId?:string,diagnosticsClient=false): Promise<Response> {
   const correlationId=traceId(request);
   let rpcMethod:'initialize'|'ping'|'tools/list'|'tools/call'|'unknown'='unknown';
   let rpcTool:string|null=null;
@@ -157,7 +159,7 @@ export async function handleMcp(request: Request, fetcher: typeof fetch = fetch,
       correlationId&&body!==null?new TextEncoder().encode(body).byteLength:null);
     return rpcResultResponse(id,value);
   };
-  if(sportsAuthorized!==true||typeof githubUserId!=='string'||!/^[1-9][0-9]{0,15}$/.test(githubUserId) || !Number.isSafeInteger(Number(githubUserId)))return rpcError(null,-32600,'Authentication required',401);
+  if(sportsAuthorized!==true||(diagnosticsClient?githubUserId!=='iloreto-devops':typeof githubUserId!=='string'||!/^[1-9][0-9]{0,15}$/.test(githubUserId)||!Number.isSafeInteger(Number(githubUserId))))return rpcError(null,-32600,'Authentication required',401);
   const origin = request.headers.get('Origin');
   if (origin !== null && origin !== new URL(request.url).origin) return rpcError(null, -32600, 'Forbidden origin', 403);
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...headers, Allow: 'POST' } });
@@ -183,22 +185,23 @@ export async function handleMcp(request: Request, fetcher: typeof fetch = fetch,
   if (method === 'initialize') {
     if (typeof params.protocolVersion !== 'string') return rpcError(requestId, -32602, 'Missing protocol version');
     // Owner-approved fixed internal storage bootstrap; no callable write tool.
-    await initializeUfcStatsSchema(env);
+    if(!diagnosticsClient)await initializeUfcStatsSchema(env);
     return rpcResult(requestId, { protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
       capabilities: { tools: {} }, serverInfo: { name: 'open-sports-intelligence', version: '0.1.0' },
-      instructions: authorized(env,sportsAuthorized)?'Read-only ESPN, cached MoneyPuck and manual market quote research. Credit MoneyPuck.com, report snapshot time and stale status. Historical lines are not confirmed lineups. Never infer missing live stats.':'Read-only ESPN sports research and manual market quotes. Report source and retrieval time; never infer missing scores or complete coverage.' });
+      instructions: diagnosticsClient?'Read-only production scoreboard and analysis parity diagnostics.':authorized(env,sportsAuthorized)?'Read-only ESPN, cached MoneyPuck and manual market quote research. Credit MoneyPuck.com, report snapshot time and stale status. Historical lines are not confirmed lineups. Never infer missing live stats.':'Read-only ESPN sports research and manual market quotes. Report source and retrieval time; never infer missing scores or complete coverage.' });
   }
   if (method === 'ping') return rpcResult(requestId, {});
   if (method === 'tools/list') {
     const publicTools=env.DEEP_DIVE_ACCESS==='free'?[...tools,...deepDiveTools]:tools;
-    const listed = authorized(env,sportsAuthorized)?[...publicTools,...privateTools]:publicTools;
+    const listed = diagnosticsClient?publicTools.filter(t=>diagnosticsTools.has(t.name)):authorized(env,sportsAuthorized)?[...publicTools,...privateTools]:publicTools;
     // OpenAI tool-level auth declaration matches the mandatory OAuth transport.
     // No anonymous scheme; no change to authorization or provider dispatch.
     return rpcResult(requestId, { tools: listed.map(definition=>({
-      ...definition, _meta: { securitySchemes: [{type:'oauth2',scopes:['sports:read']}] }
+      ...definition, _meta: { securitySchemes: [{type:'oauth2',scopes:[diagnosticsClient?'sports:diagnostics':'sports:read']}] }
     })) });
   }
   if (method === 'tools/call') {
+    if(diagnosticsClient&&(typeof params.name!=='string'||!diagnosticsTools.has(params.name)))return rpcError(requestId,-32601,'Unknown tool or invalid arguments');
     const privateTool=typeof params.name==='string'&&privateTools.some(t=>t.name===params.name);
     if(privateTool&&!authorized(env,sportsAuthorized))return rpcError(requestId,-32601,'Unknown tool or invalid arguments');
     if(typeof params.name!=='string'||(!privateTool&&!tools.some(t=>t.name===params.name)&&!(deepDiveTools.some(t=>t.name===params.name)&&env.DEEP_DIVE_ACCESS==='free'))||
