@@ -82,8 +82,21 @@ export class DeepDiveComponent{
   this.title.set(title);this.loading.set(true);this.error.set('');this.data.set(null);this.accessTitle.set('Deep Dive unavailable');
   if(!this.dialog.nativeElement.open)this.dialog.nativeElement.showModal();
   try{
-   const response=await fetch(endpoint,{signal:request.signal,credentials:'same-origin'});
-   const body=await response.json() as Report & {error?:string};
+   const url=new URL(endpoint,window.location.origin);
+   let response:Response;
+   try{
+    response=await fetch(url.href,{signal:request.signal,credentials:'same-origin',headers:{Accept:'application/json'}});
+   }catch(e){
+    if(request.signal.aborted)throw e;
+    // Some WebKit versions reject a fetch with a DOM syntax error before a response.
+    if(!(e instanceof DOMException)||e.name!=='SyntaxError')throw Error('Deep Dive network request failed. Please retry.');
+    response=await fetch(url.href,{credentials:'same-origin',headers:{Accept:'application/json'}});
+   }
+   if(this.request!==request||request.signal.aborted)return;
+   let body:Report & {error?:string};
+   try{body=await response.json();}
+   catch{throw Error('Deep Dive returned an invalid response (HTTP '+response.status+'). Please retry.');}
+   if(!body||typeof body!=='object')throw Error('Incomplete report response.');
    if(this.request!==request)return;
    if(!response.ok){
     this.accessTitle.set(response.status===401?'Sign in required':response.status===403?'Premium access required':response.status===503?'Deep Dive not yet available':'Report unavailable');
