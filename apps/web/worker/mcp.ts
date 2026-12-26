@@ -7,6 +7,7 @@ import { espnLeagues as leagues, readEspn, readLimited } from '../../sports-mcp-
 import { scanMarketQuotes, scanLeagues } from './market-scan.ts';
 import { traceId, recordRpc, recordProvider } from './diagnostics.ts';
 import { toolAction, limitAction, type RateLimitBindings } from './rate-limit.ts';
+import { readMoneyPuckRpc, type MoneyPuckService } from './moneypuck.ts';
 const league = { type: 'string', enum: Object.keys(leagues), description: 'ESPN league identifier' };
 const date = { type: 'string', pattern: '^[0-9]{8}$', description: 'Schedule date YYYYMMDD (league-local date)' };
 const id = { type: 'string', pattern: '^[0-9]{1,12}$', description: 'ESPN numeric identifier' };
@@ -31,7 +32,7 @@ const tools = [
 // Every MCP request requires a validated OAuth sports grant. MoneyPuck also
 // requires the configured private service binding and explicit enable flag.
 export type MoneyPuckGateway = UFCStatsAutoEnv & RateLimitBindings & {
- MONEYPUCK_MCP?: {callTool(name:string,args:Record<string,unknown>):Promise<string>};
+ MONEYPUCK_MCP?: MoneyPuckService;
  MONEYPUCK_GATEWAY_ACCESS?: string;
 };
 const privateTools=moneyPuckTools.map(t=>({...t,name:'moneypuck_'+t.name,
@@ -46,13 +47,7 @@ async function callMoneyPuck(name:string,args:Record<string,unknown>,env:MoneyPu
     definition.inputSchema.required.some(k=>!Object.hasOwn(args,k)))return result({error:'Invalid tool arguments'},true);
  const started=Date.now();
  try{
-  const raw=await env.MONEYPUCK_MCP.callTool(name.slice('moneypuck_'.length),args);
-  const bytes=typeof raw==='string'?new TextEncoder().encode(raw).byteLength:0;
-  if(typeof raw!=='string'||bytes>512*1024)throw Error('Invalid response size');
-  const payload:unknown=JSON.parse(raw);
-  if(!isObject(payload)||typeof payload.isError!=='boolean'||!Array.isArray(payload.content)||
-     payload.content.length!==1||!isObject(payload.content[0])||payload.content[0].type!=='text'||
-     typeof payload.content[0].text!=='string')throw Error('Invalid response');
+  const {payload,bytes}=await readMoneyPuckRpc(env.MONEYPUCK_MCP,name.slice('moneypuck_'.length),args);
   recordProvider(correlationId,'moneypuck','moneypuck_rpc',payload.isError?'service_or_provider_error':'ok',started,{payloadBytes:bytes});
   return payload;
  }catch{

@@ -7,6 +7,9 @@ export type ReadBucket = { get(key:string):Promise<{text():Promise<string>}|null
 export type WriteBucket = ReadBucket & { put(key:string,value:string):Promise<unknown> };
 export const attribution = 'Data: MoneyPuck.com';
 export const manifestKey = 'current.json';
+export const snapshotMaxAgeMs=36*3600000;
+const teamAliases:Record<string,string>={LA:'LAK',SJ:'SJS',TB:'TBL',UT:'UTA',UTAH:'UTA',LV:'VGK',NJ:'NJD'};
+export const normalizeMoneyPuckTeam=(team:string)=>Object.hasOwn(teamAliases,team)?teamAliases[team]:team;
 export const seasonFor = (d:Date) => d.getUTCFullYear() - (d.getUTCMonth()<6?1:0);
 export const sourceUrl = (season:number,kind:Kind) => 'https://moneypuck.com/moneypuck/playerData/seasonSummary/'+season+'/regular/'+kind+'.csv';
 export function parseCsv(text:string):string[][] {
@@ -68,5 +71,5 @@ export async function readManifest(bucket:ReadBucket):Promise<Manifest>{
   return m;
 }
 export function metadata(m:Manifest,now=Date.now()){
-  return {attribution,season:m.season,harvestedAt:m.harvestedAt,origin:m.origin??'provider-harvest',stale:m.origin==='offline-import'||now-Date.parse(m.harvestedAt)>36*3600000||m.season!==seasonFor(new Date(now)),datasets:m.datasets};
+  return {attribution,season:m.season,harvestedAt:m.harvestedAt,origin:m.origin??'provider-harvest',stale:m.origin==='offline-import'||now-Date.parse(m.harvestedAt)>snapshotMaxAgeMs||m.season!==seasonFor(new Date(now)),datasets:m.datasets};
 }

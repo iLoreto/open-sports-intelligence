@@ -10,7 +10,7 @@ type Sport = ScanLeague | 'tennis-men' | 'tennis-women';
 interface LeagueOption { id: Sport; label: string; women?: boolean }
 interface Team { id: number | string; full_name: string; abbreviation?: string }
 interface Stats { games: number; wins: number; losses: number; ties?: number; pointsFor: number | null; pointsAgainst: number | null; recent: { date: string; scored: number; allowed: number; win: boolean }[] }
-interface NhlXgTeam { abbreviation: string; games: number; xgShare: number; xgf60: number; xga60: number; xgd60: number; highDangerFor: number; highDangerAgainst: number }
+interface NhlXgTeam { abbreviation: string; games: number; xgShare: number; xgf60: number; xga60: number; xgd60: number; highDangerFor: number | null; highDangerAgainst: number | null }
 interface NhlXgComparison { source: string; fetchedAt: string; season: number; left: NhlXgTeam; right: NhlXgTeam; note: string; attribution: string }
 interface Market { novigQuote?: { outcomeSide: 'HOME' | 'AWAY'; bid: string | null; opposingBid: string; ask: string; askQuantity: number; last: string | null; allTimeVolume: number | null; openInterest: number | null; settlement?: string; voids: string }; eventTicker?: string; espnGameId?: string; gameStatus?: 'live' | 'upcoming' | 'final'; gameStartAt?: string; ticker: string; event: string; title: string; side: 'YES' | 'NO' | 'HOME' | 'AWAY'; askCents: number; yesBid: string | null; yesAsk: string | null; noAsk: string | null; last: string | null; volume24h: string | null }
 interface ScanResult { source: string; scannedAt: string; markets: Market[]; partialCoverage: boolean; note: string; pagesScanned: number; sportsEvents: number; scheduledGames?: number; unavailableQuotes?: {reason: string}[]; cache?: {status: string; ageSeconds: number} }
@@ -70,10 +70,10 @@ const kalshiSeriesSlugs: Readonly<Record<string, string>> = {
         </div>
         <div class="stats" *ngIf="sport() === 'nhl' && nhlXg() as xg">
           <h3>Five-on-five expected goals · MoneyPuck</h3>
-          <p class="meta">{{ xg.attribution }} · {{ xg.fetchedAt | date:'medium' }} · {{ xg.season }}–{{ xg.season + 1 }} season</p>
+          <p class="meta">{{ xg.attribution }} · Snapshot {{ xg.fetchedAt | date:'medium' }} · {{ xg.season }}–{{ xg.season + 1 }} season</p>
           <div class="columns">
-            <div><strong>{{ teamName(left()) }}</strong><p>xG share: {{ xg.left.xgShare * 100 | number:'1.1-1' }}%</p><p>xGF/60: {{ xg.left.xgf60 | number:'1.2-2' }} · xGA/60: {{ xg.left.xga60 | number:'1.2-2' }}</p><p>xG differential/60: {{ xg.left.xgd60 | number:'1.2-2' }}</p><p>High-danger shots: {{ xg.left.highDangerFor }} for / {{ xg.left.highDangerAgainst }} against</p></div>
-            <div><strong>{{ teamName(right()) }}</strong><p>xG share: {{ xg.right.xgShare * 100 | number:'1.1-1' }}%</p><p>xGF/60: {{ xg.right.xgf60 | number:'1.2-2' }} · xGA/60: {{ xg.right.xga60 | number:'1.2-2' }}</p><p>xG differential/60: {{ xg.right.xgd60 | number:'1.2-2' }}</p><p>High-danger shots: {{ xg.right.highDangerFor }} for / {{ xg.right.highDangerAgainst }} against</p></div>
+            <div><strong>{{ teamName(left()) }}</strong><p>xG share: {{ xg.left.xgShare * 100 | number:'1.1-1' }}%</p><p>xGF/60: {{ xg.left.xgf60 | number:'1.2-2' }} · xGA/60: {{ xg.left.xga60 | number:'1.2-2' }}</p><p>xG differential/60: {{ xg.left.xgd60 | number:'1.2-2' }}</p><p>High-danger shots: {{ xg.left.highDangerFor ?? '—' }} for / {{ xg.left.highDangerAgainst ?? '—' }} against</p></div>
+            <div><strong>{{ teamName(right()) }}</strong><p>xG share: {{ xg.right.xgShare * 100 | number:'1.1-1' }}%</p><p>xGF/60: {{ xg.right.xgf60 | number:'1.2-2' }} · xGA/60: {{ xg.right.xga60 | number:'1.2-2' }}</p><p>xG differential/60: {{ xg.right.xgd60 | number:'1.2-2' }}</p><p>High-danger shots: {{ xg.right.highDangerFor ?? '—' }} for / {{ xg.right.highDangerAgainst ?? '—' }} against</p></div>
           </div><p class="hint">{{ xg.note }}</p>
         </div>
         <p *ngIf="sport() === 'nhl' && nhlXgError()" class="error">MoneyPuck xG unavailable: {{ nhlXgError() }}</p>
