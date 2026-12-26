@@ -1540,3 +1540,87 @@ test('heavy provider and normal requests use separate budgets but common service
   assert.deepEqual(webAction(request('/api/games/deep-dive')),{provider:'espn',heavy:'deep_dive'});
   assert.equal(toolAction('get_health',{}),null);
 });
+
+test('web analysis and Deep Dive preserve safe typed ESPN failures, distinct from user auth', async t => {
+  const logs: Record<string,unknown>[] = [];
+  t.mock.method(console,'log',(entry:Record<string,unknown>)=>logs.push(entry));
+  const cases: {kind:string; upstreamStatus?:number; response:()=>Response}[] = [
+    {kind:'http',upstreamStatus:403,response:()=>new Response('private-provider-error',{status:403})},
+    {kind:'http',upstreamStatus:429,response:()=>new Response('private-provider-error',{status:429})},
+    {kind:'http',upstreamStatus:302,response:()=>new Response(null,{status:302,headers:{Location:'https://other.example/private'}})},
+    {kind:'invalid_json',response:()=>new Response('private-provider-error')},
+    {kind:'missing_body',response:()=>new Response(null)},
+    {kind:'schema',response:()=>Response.json({header:{competitions:[{competitors:{}}]}})},
+    {kind:'schema',response:()=>Response.json({errors:['private-provider-error']})},
+    {kind:'oversize',response:()=>new Response('x'.repeat(4*1024*1024+1))},
+    {kind:'timeout',response:()=>{throw new DOMException('private-provider-error','TimeoutError');}},
+    {kind:'network',response:()=>{throw new Error('private-provider-error');}}
+  ];
+  let scenario=cases[0];
+  const upstream=t.mock.method(globalThis,'fetch',async(url:RequestInfo|URL,init?:RequestInit)=>{
+    assert.match(String(url),/\/summary\?event=123$/);
+    assert.equal(init?.redirect,'manual');
+    assert.ok(init?.signal);
+    return scenario.response();
+  });
+  for(const path of ['/api/games/analyze','/api/games/deep-dive']){
+    for(const item of cases){
+      scenario=item;
+      const response=await worker.fetch(request(path+'?league=nba&game=123'),{ASSETS:assets,DEEP_DIVE_ACCESS:'free'});
+      assert.equal(response.status,502,item.kind);
+      assert.match(response.headers.get('Cache-Control')??'',/no-store/);
+      const payload=await response.json() as any;
+      assert.equal(payload.errorCode,item.kind);
+      assert.equal(payload.httpStatus,item.upstreamStatus);
+      assert.equal(payload.source,'ESPN');
+      assert.ok(Number.isFinite(Date.parse(payload.attemptedAt)));
+      assert.doesNotMatch(JSON.stringify(payload),/private-provider-error|other\.example/);
+      const event=logs.find(l=>l.requestId===response.headers.get(REQUEST_ID_HEADER)&&l.event==='provider_result');
+      assert.equal(event?.outcome,'provider_error');
+      assert.equal(event?.errorCode,item.kind);
+      assert.equal(event?.httpStatus,item.upstreamStatus??null);
+      assert.equal(event?.operation,path.endsWith('analyze')?'espn_read':'deep_dive');
+    }
+  }
+  assert.equal(upstream.mock.callCount(),cases.length*2);
+  assert.doesNotMatch(JSON.stringify(logs),/private-provider-error|other\.example/);
+});
+
+test('team Deep Dive reports typed identity mismatch instead of treating it as login failure',async t=>{
+  t.mock.method(console,'log',()=>{});
+  const calls:string[]=[];
+  t.mock.method(globalThis,'fetch',async(url:RequestInfo|URL)=>{
+    calls.push(String(url));
+    return Response.json({team:{id:'999',displayName:'Incorrect identity'}});
+  });
+  const response=await worker.fetch(request('/api/teams/deep-dive?league=nhl&left=1&right=2'),{ASSETS:assets,DEEP_DIVE_ACCESS:'free'});
+  assert.equal(response.status,502);
+  const body=await response.json() as any;
+  assert.equal(body.errorCode,'schema');
+  assert.equal(body.source,'ESPN');
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(url=>/\/teams\/[12]$/.test(url)));
+});
+
+test('web ESPN profile preserves cancellation and only exempts the exact NFL injury query from 4 MiB',async()=>{
+  const {fetchEspnJson}=await import('../../sports-mcp-core/espn-service.ts');
+  const base='https://site.api.espn.com/apis/site/v2/sports/football/nfl/';
+  const payload=JSON.stringify({injuries:[],padding:'x'.repeat(5*1024*1024)});
+  const fetcher=async()=>new Response(payload);
+  assert.deepEqual((await fetchEspnJson(base+'injuries?limit=1000',fetcher,'web-analysis')).injuries,[]);
+  await assert.rejects(fetchEspnJson(base+'injuries?limit=1001',fetcher,'web-analysis'),{kind:'oversize'});
+  await assert.rejects(fetchEspnJson(base+'summary?event=123',fetcher,'web-analysis'),{kind:'oversize'});
+  await assert.rejects(fetchEspnJson(base+'injuries?limit=1000',fetcher,'gateway'),{kind:'oversize'});
+  const controller=new AbortController();
+  const reason=new DOMException('User cancelled','AbortError');
+  controller.abort(reason);
+  let called=false;
+  await assert.rejects(fetchEspnJson(base+'summary?event=123',async()=>{called=true;return new Response('{}');},'web-analysis',controller.signal),error=>error===reason);
+  assert.equal(called,false);
+  const midflight=new AbortController();
+  await assert.rejects(fetchEspnJson(base+'summary?event=123',async(_url,init)=>{
+    midflight.abort(reason);
+    assert.equal(init?.signal?.reason,reason);
+    throw reason;
+  },'web-analysis',midflight.signal),error=>error===reason);
+});
