@@ -62,16 +62,29 @@ export function espnErrorFields(error: EspnResponseError) {
 
 // Preserve per-caller limits except exact measured injury routes (#118).
 // Profiles are selected by internal adapters, never by caller tool arguments.
-export async function fetchEspnJson(url: string, fetcher: typeof fetch, profile: 'gateway' | 'dedicated'): Promise<Record<string, unknown>> {
+export async function fetchEspnJson(url: string, fetcher: typeof fetch, profile: 'gateway' | 'dedicated' | 'web-analysis', requestSignal?: AbortSignal): Promise<Record<string, unknown>> {
   const u = new URL(url);
   if (u.protocol !== 'https:' || !allowedHosts.has(u.hostname) || u.port || u.username || u.password)
     throw new Error('Provider not allowed');
   const dedicated = profile === 'dedicated';
-  const signal = AbortSignal.timeout(12000);
-  const transferError = (error: unknown) => signal.aborted ||
-    (error instanceof Error && error.name === 'TimeoutError')
-    ? new EspnResponseError('timeout', 'ESPN request timed out')
-    : new EspnResponseError('network', 'ESPN network or response stream unavailable');
+  const web = profile === 'web-analysis';
+  requestSignal?.throwIfAborted();
+  const timeoutSignal = AbortSignal.timeout(web ? 10000 : 12000);
+  const signal = requestSignal ? AbortSignal.any([requestSignal, timeoutSignal]) : timeoutSignal;
+  const transferError = (error: unknown) => {
+    requestSignal?.throwIfAborted();
+    return timeoutSignal.aborted || (error instanceof Error && error.name === 'TimeoutError')
+      ? new EspnResponseError('timeout', 'ESPN request timed out')
+      : new EspnResponseError('network', 'ESPN network or response stream unavailable');
+  };
+  // Web analysis previously had no response ceiling. Bound its larger
+  // summaries/schedules while preserving existing MCP profiles. Only the
+  // exact league-wide injury URL and the web's existing query qualify for
+  // its measured exception.
+  const webInjuryLimit = web && url.endsWith('?limit=1000')
+    ? injuryRouteLimits.get(url.slice(0, -'?limit=1000'.length)) : undefined;
+  const maxBytes = injuryRouteLimits.get(url) ?? webInjuryLimit ??
+    (web ? 4 * 1024 * 1024 : dedicated ? 1024 * 1024 : 512 * 1024);
   let response: Response;
   try {
     response = await fetcher(url, {
@@ -80,16 +93,18 @@ export async function fetchEspnJson(url: string, fetcher: typeof fetch, profile:
       signal
     });
   } catch (error) { throw transferError(error); }
+  requestSignal?.throwIfAborted();
   if (!response.ok) throw new EspnResponseError('http', 'ESPN HTTP ' + response.status, response.status);
   if (!response.body) throw new EspnResponseError('missing_body', 'Missing response body');
   let raw: string;
   try {
-    raw = await readLimited(response.body, injuryRouteLimits.get(url) ?? (dedicated ? 1024 * 1024 : 512 * 1024),
+    raw = await readLimited(response.body, maxBytes,
       dedicated ? 'Payload exceeds limit' : 'Payload exceeds size limit');
   } catch (error) {
     if (error instanceof PayloadLimitError) throw new EspnResponseError('oversize', error.message);
     throw transferError(error);
   }
+  requestSignal?.throwIfAborted();
   let data: unknown;
   try { data = JSON.parse(raw); }
   catch { throw new EspnResponseError('invalid_json', 'ESPN returned invalid JSON'); }

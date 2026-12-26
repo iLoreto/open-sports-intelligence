@@ -1,3 +1,5 @@
+import { EspnResponseError, espnErrorFields, fetchEspnJson } from '../../sports-mcp-core/espn-service.ts';
+
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/';
 const STANDINGS = 'https://site.api.espn.com/apis/v2/sports/';
 
@@ -41,9 +43,18 @@ type Poll = { name?: string; ranks?: { current?: number; team?: Team }[] };
 type PastGame = { id: string; date: string; teams: { id: string; name: string; score: number; homeAway: string | null }[] };
 
 async function fetchJson<T>(url: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) });
-  if (!response.ok) throw new Error('ESPN HTTP ' + response.status);
-  return response.json() as Promise<T>;
+  return await fetchEspnJson(url, fetch, 'web-analysis', signal) as unknown as T;
+}
+
+// Keep upstream status separate from the API's status. In particular, ESPN
+// HTTP 401/403 is not an authentication or entitlement failure for our users.
+export function analysisFailure(error: unknown, fallback: string) {
+  return {
+    error: error instanceof EspnResponseError ? error.message : fallback,
+    source: 'ESPN',
+    attemptedAt: new Date().toISOString(),
+    ...(error instanceof EspnResponseError ? espnErrorFields(error) : {})
+  };
 }
 
 function getStanding(group: StandingGroup | null, teamId: string): { rank: number | null; group: string | null; record: string | null } | null {
@@ -85,12 +96,12 @@ function completedGames(schedule: Game[], before: number): PastGame[] {
 export async function getMatchupAnalysis(league: EspnDeepDiveSport, eventId: string, signal: AbortSignal, options: {deep?:boolean} = {}) {
   const sport = espnDeepDiveSports[league];
   const summary = await fetchJson<Summary>(SITE + sport + '/summary?event=' + eventId, signal);
-  const competition = summary.header?.competitions?.[0];
-  const teams = (competition?.competitors ?? []).map(({ team }) => ({
-    id: team?.id || '', name: team?.displayName || team?.name || ''
+  const competition = Array.isArray(summary.header?.competitions) ? summary.header.competitions[0] : undefined;
+  const teams = (Array.isArray(competition?.competitors) ? competition.competitors : []).map(contender => ({
+    id: contender?.team?.id || '', name: contender?.team?.displayName || contender?.team?.name || ''
   }));
   if (teams.length !== 2 || teams.some(team => !/^\d+$/.test(team.id) || !team.name) || teams[0].id === teams[1].id) {
-    throw new Error('ESPN did not return two teams for this game');
+    throw new EspnResponseError('schema', 'ESPN did not return two teams for this game');
   }
 
   return analyzeTeams(league, teams, signal, { ...options, eventId, competition, season: summary.header?.season?.year, summaryInjuries: summary.injuries });
@@ -103,7 +114,7 @@ export async function getTeamComparisonAnalysis(league: EspnDeepDiveSport, leftP
     if (!/^(?:[0-9]{1,12}|[a-z]{2,4})$/.test(path)) throw new Error('Invalid team identifier');
     const profile = await fetchJson<{team?:Team}>(SITE + sport + '/teams/' + path, signal);
     const id = String(profile.team?.id ?? ''), name = profile.team?.displayName || profile.team?.name || '';
-    if (!/^[0-9]{1,12}$/.test(id) || !name || (/^[0-9]+$/.test(path) && id !== path)) throw new Error('ESPN team identity unavailable');
+    if (!/^[0-9]{1,12}$/.test(id) || !name || (/^[0-9]+$/.test(path) && id !== path)) throw new EspnResponseError('schema', 'ESPN team identity unavailable');
     return {id,name};
   }));
   if (teams[0].id === teams[1].id) throw new Error('Select two different teams');
@@ -130,7 +141,7 @@ async function analyzeTeams(league: EspnDeepDiveSport, teams:{id:string;name:str
       const results = await Promise.allSettled(seasons.map(async year => {
         const payload = await fetchJson<{ events?: Game[] }>(SITE + sport + '/teams/' + team.id + '/schedule' +
           (year ? '?season=' + year : ''), signal);
-        if (!Array.isArray(payload.events)) throw new Error('ESPN schedule unavailable');
+        if (!Array.isArray(payload.events)) throw new EspnResponseError('schema', 'ESPN schedule unavailable');
         return payload.events;
       }));
       return {
