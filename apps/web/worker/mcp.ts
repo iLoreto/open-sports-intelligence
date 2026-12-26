@@ -5,6 +5,7 @@ import { tools as moneyPuckTools } from '../../moneypuck-mcp/index.ts';
 // Authenticated read-only sports data. Never proxy caller-supplied URLs, credentials or headers.
 import { espnLeagues as leagues, readEspn, readLimited } from '../../sports-mcp-core/espn-service.ts';
 import { scanMarketQuotes, scanLeagues } from './market-scan.ts';
+import { traceId, recordRpc, recordProvider } from './diagnostics.ts';
 const league = { type: 'string', enum: Object.keys(leagues), description: 'ESPN league identifier' };
 const date = { type: 'string', pattern: '^[0-9]{8}$', description: 'Schedule date YYYYMMDD (league-local date)' };
 const id = { type: 'string', pattern: '^[0-9]{1,12}$', description: 'ESPN numeric identifier' };
@@ -37,34 +38,40 @@ const privateTools=moneyPuckTools.map(t=>({...t,name:'moneypuck_'+t.name,
 function authorized(env:MoneyPuckGateway,sportsAuthorized:boolean):boolean{
  return sportsAuthorized===true&&env.MONEYPUCK_GATEWAY_ACCESS==='enabled'&&!!env.MONEYPUCK_MCP;
 }
-async function callMoneyPuck(name:string,args:Record<string,unknown>,env:MoneyPuckGateway){
+async function callMoneyPuck(name:string,args:Record<string,unknown>,env:MoneyPuckGateway,correlationId:string|null){
  const definition=privateTools.find(t=>t.name===name);
  if(!definition||!env.MONEYPUCK_MCP)return result({error:'MoneyPuck unavailable'},true);
  if(Object.keys(args).some(k=>!Object.hasOwn(definition.inputSchema.properties,k))||
     definition.inputSchema.required.some(k=>!Object.hasOwn(args,k)))return result({error:'Invalid tool arguments'},true);
+ const started=Date.now();
  try{
   const raw=await env.MONEYPUCK_MCP.callTool(name.slice('moneypuck_'.length),args);
-  if(typeof raw!=='string'||new TextEncoder().encode(raw).byteLength>512*1024)throw Error('Invalid response size');
+  const bytes=typeof raw==='string'?new TextEncoder().encode(raw).byteLength:0;
+  if(typeof raw!=='string'||bytes>512*1024)throw Error('Invalid response size');
   const payload:unknown=JSON.parse(raw);
   if(!isObject(payload)||typeof payload.isError!=='boolean'||!Array.isArray(payload.content)||
      payload.content.length!==1||!isObject(payload.content[0])||payload.content[0].type!=='text'||
      typeof payload.content[0].text!=='string')throw Error('Invalid response');
+  recordProvider(correlationId,'moneypuck','moneypuck_rpc',payload.isError?'service_or_provider_error':'ok',started,{payloadBytes:bytes});
   return payload;
- }catch{return result({error:'MoneyPuck internal service unavailable or invalid response'},true);}
+ }catch{
+  recordProvider(correlationId,'moneypuck','moneypuck_rpc','service_error',started);
+  return result({error:'MoneyPuck internal service unavailable or invalid response'},true);
+ }
 }
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
-function rpcError(id: unknown, code: number, message: string, status = 200) {
+function rpcErrorResponse(id: unknown, code: number, message: string, status = 200) {
   return Response.json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } }, { status, headers });
 }
-function rpcResult(id: unknown, result: unknown) {
+function rpcResultResponse(id: unknown, result: unknown) {
   return Response.json({ jsonrpc: '2.0', id, result }, { headers });
 }
 function result(value: unknown, isError = false) {
   return { content: [{ type: 'text', text: JSON.stringify(value) }], isError };
 }
-async function call(name: string, args: Record<string, unknown>, fetcher: typeof fetch, env: MoneyPuckGateway) {
+async function call(name: string, args: Record<string, unknown>, fetcher: typeof fetch, env: MoneyPuckGateway,correlationId:string|null) {
   const definition = tools.find(t => t.name === name);
   if (!definition) throw new Error('Unknown tool');
   const schema = definition.inputSchema;
@@ -78,26 +85,54 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
       return result({ error: 'Specify a supported provider, league and integer price range from 1 to 99 cents.' }, true);
     }
     const params = new URLSearchParams({ provider: args.provider, league: args.league, min: String(args.min), max: String(args.max) });
-    const response = await scanMarketQuotes(params, AbortSignal.timeout(90_000), env.DB, fetcher);
+    const response = await scanMarketQuotes(params, AbortSignal.timeout(90_000), env.DB, fetcher,correlationId);
     const data = await response.json() as Record<string, unknown>;
     const retryAfter = response.headers.get('Retry-After');
     return result({ ...data, ...(retryAfter !== null ? { retryAfterSeconds: Number(retryAfter) } : {}) }, !response.ok);
   }
   if (name === 'get_ufcstats_fighter') {
+    const started=Date.now();
     const response = await getUfcStatsFighter(args,env);
+    const value=response.value as Record<string,unknown>;
+    const data=isObject(value.data)?value.data:{};
+    recordProvider(correlationId,'ufcstats','ufcstats_read',response.ok?'ok':'service_or_provider_error',started,
+      {cache:value.cache,ageSeconds:value.ageSeconds,snapshotAt:data.capturedAt,normalizationVersion:data.normalizationVersion});
     return result(response.value,!response.ok);
   }
   if (name === 'get_ufcstats_snapshot') {
+    const started=Date.now();
     const response = await readUfcStatsSnapshot(args, env);
+    const value=response.value as Record<string,unknown>;
+    const data=isObject(value.data)?value.data:{};
+    recordProvider(correlationId,'ufcstats','ufcstats_read',response.ok?'ok':'service_or_provider_error',started,
+      {ageSeconds:value.ageSeconds,snapshotAt:data.capturedAt,normalizationVersion:data.normalizationVersion});
     return result(response.value, !response.ok);
   }
   if (name === 'get_health') return result({ status: 'ok', transport: 'streamable-http', provider: 'ESPN public JSON', leagues: Object.keys(leagues), upstreamChecked: false, ufcstats: { schema: await ufcStatsSchemaStatus(env), accessEnabled: env.UFCSTATS_SNAPSHOT_ACCESS === 'enabled', live: false } });
   if (typeof args.league !== 'string' || !Object.hasOwn(leagues, args.league)) return result({ error: 'Unsupported league' }, true);
+  const started=Date.now();
   const response = await readEspn(name, args, fetcher);
+  const value=response.value as Record<string,unknown>;
+  recordProvider(correlationId,'espn','espn_read',response.ok?'ok':value.errorCode?'provider_error':'service_or_provider_error',started,
+    {errorCode:value.errorCode,httpStatus:value.httpStatus,snapshotAt:value.fetchedAt});
   return result(response.value, !response.ok);
 }
 
 export async function handleMcp(request: Request, fetcher: typeof fetch = fetch, env:MoneyPuckGateway={},sportsAuthorized=false): Promise<Response> {
+  const correlationId=traceId(request);
+  let rpcMethod:'initialize'|'ping'|'tools/list'|'tools/call'|'unknown'='unknown';
+  let rpcTool:string|null=null;
+  const rpcError=(id:unknown,code:number,message:string,status=200)=>{
+    recordRpc(correlationId,rpcMethod,'rpc_error',code,rpcTool);
+    return rpcErrorResponse(id,code,message,status);
+  };
+  const rpcResult=(id:unknown,value:unknown)=>{
+    const body=rpcTool&&isObject(value)&&Array.isArray(value.content)&&isObject(value.content[0])&&typeof value.content[0].text==='string'
+      ?value.content[0].text:null;
+    recordRpc(correlationId,rpcMethod,isObject(value)&&value.isError===true?'tool_error':'ok',null,rpcTool,
+      correlationId&&body!==null?new TextEncoder().encode(body).byteLength:null);
+    return rpcResultResponse(id,value);
+  };
   if(sportsAuthorized!==true)return rpcError(null,-32600,'Authentication required',401);
   const origin = request.headers.get('Origin');
   if (origin !== null && origin !== new URL(request.url).origin) return rpcError(null, -32600, 'Forbidden origin', 403);
@@ -113,8 +148,12 @@ export async function handleMcp(request: Request, fetcher: typeof fetch = fetch,
       (Object.hasOwn(message, 'id') && typeof message.id !== 'string' && typeof message.id !== 'number'))
     return rpcError(null, -32600, 'Invalid JSON-RPC request', 400);
   const { id: requestId, method } = message;
+  if(method==='initialize'||method==='ping'||method==='tools/list'||method==='tools/call')rpcMethod=method;
   // Stateless transport: notifications have no response body.
-  if (!Object.hasOwn(message, 'id')) return new Response(null, { status: 202, headers });
+  if (!Object.hasOwn(message, 'id')) {
+    recordRpc(correlationId,'notification','ok');
+    return new Response(null, { status: 202, headers });
+  }
   const params = message.params === undefined ? {} : message.params;
   if (!isObject(params)) return rpcError(requestId, -32602, 'Invalid parameters');
   if (method === 'initialize') {
@@ -136,13 +175,15 @@ export async function handleMcp(request: Request, fetcher: typeof fetch = fetch,
   }
   if (method === 'tools/call') {
     if(typeof params.name==='string'&&privateTools.some(t=>t.name===params.name)){
+      rpcTool=params.name;
       if(!authorized(env,sportsAuthorized))return rpcError(requestId,-32601,'Unknown tool or invalid arguments');
       if(params.arguments!==undefined&&!isObject(params.arguments))return rpcError(requestId,-32602,'Invalid arguments');
-      return rpcResult(requestId,await callMoneyPuck(params.name,(params.arguments??{}) as Record<string,unknown>,env));
+      return rpcResult(requestId,await callMoneyPuck(params.name,(params.arguments??{}) as Record<string,unknown>,env,correlationId));
     }
     if (typeof params.name !== 'string' || !tools.some(t => t.name === params.name) ||
         (params.arguments !== undefined && !isObject(params.arguments))) return rpcError(requestId, -32602, 'Unknown tool or invalid arguments');
-    return rpcResult(requestId, await call(params.name, (params.arguments ?? {}) as Record<string, unknown>, fetcher, env));
+    rpcTool=params.name;
+    return rpcResult(requestId, await call(params.name, (params.arguments ?? {}) as Record<string, unknown>, fetcher, env,correlationId));
   }
   return rpcError(requestId, -32601, 'Method not found');
 }

@@ -1,6 +1,7 @@
 import { fetchNovigSnapshot, isNovigLeague, type ScanScoreGame, type ScanScoreTeam } from './novig-scan.ts';
 import { espnDeepDiveSports } from './matchup-analysis.ts';
 import { sharedScan, uncachedScan, SCAN_DEADLINE_MS, type ScanSnapshot, type ScanDatabase } from './scan-cache.ts';
+import { recordProvider } from './diagnostics.ts';
 
 export const scanLeagues = ['nba', 'nfl', 'nhl', 'mlb', 'wnba', 'ncaaf', 'ncaam', 'ncaav', 'epl', 'laliga', 'seriea', 'champions'] as const;
 type ScanLeague = (typeof scanLeagues)[number];
@@ -20,7 +21,8 @@ class KalshiRateLimitError extends Error {
 }
 
 /** Shared manual scanner. API and authenticated MCP use the same provider, matching, cache and quote contract. */
-export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSignal, db?: ScanDatabase, fetcher: typeof fetch = fetch): Promise<Response> {
+export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSignal, db?: ScanDatabase, fetcher: typeof fetch = fetch, requestId:string|null=null): Promise<Response> {
+  const started=Date.now();
   const provider = params.get('provider') || 'kalshi';
   if (provider !== 'kalshi' && provider !== 'novig') return json({ error: 'Unsupported provider' }, 400);
   const min = Number(params.get('min') ?? '55');
@@ -291,6 +293,9 @@ export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSig
     const result = db
       ? await sharedScan(db, min, max, fetchSnapshot, { scope: selectedLeague, provider })
       : uncachedScan(await fetchSnapshot(AbortSignal.any([signal, AbortSignal.timeout(SCAN_DEADLINE_MS)])), min, max);
+    recordProvider(requestId,provider,'market_scan',result.rateLimited?'rate_limited':'ok',started,{
+      cache:result.cache.status,ageSeconds:result.cache.ageSeconds,snapshotAt:result.scannedAt,
+      partial:result.partialCoverage,httpStatus:provider==='novig'&&result.rateLimited?503:200});
     if (provider === 'novig') {
       if (result.rateLimited) {
         const remaining = Math.max(1, (result.retryAfterSeconds ?? 60) - result.cache.ageSeconds);
@@ -304,10 +309,12 @@ export async function scanMarketQuotes(params: URLSearchParams, signal: AbortSig
     return json({ ...result, markets: leagueFiltered, note: result.note + ' League filter: ' + leagueLabel(selectedLeague) + '.' });
   } catch (e) {
     if (e instanceof KalshiRateLimitError) {
+      recordProvider(requestId,provider,'market_scan','rate_limited',started,{httpStatus:503});
       const response = json({ error: e.message, rateLimited: true }, 503);
       response.headers.set('Retry-After', String(e.retryAfterSeconds));
       return response;
     }
+    recordProvider(requestId,provider,'market_scan','service_or_provider_error',started,{httpStatus:502});
     return json({ error: e instanceof Error ? e.message : provider === 'novig' ? 'Novig feed unavailable' : 'Kalshi feed unavailable' }, 502);
   }
 

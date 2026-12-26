@@ -1,5 +1,6 @@
 import { assessMatchup } from './deep-dive-forecast.ts';
 import { getMatchupAnalysis, getTeamComparisonAnalysis, espnDeepDiveSports, type EspnDeepDiveSport } from './matchup-analysis.ts';
+import { recordProvider, traceId } from './diagnostics.ts';
 type FormGame={scored:number;allowed:number;result:string;venue?:string|null};
 type EntitlementService={fetch(request:Request):Promise<Response>};
 function summarize(games:FormGame[]){
@@ -64,6 +65,13 @@ export async function handleDeepDive(request:Request,entitlements?:EntitlementSe
   if(body.allowed!==true)return json({error:'Deep Dive subscription required'},403);
  }catch{return json({error:'Premium entitlement verification unavailable'},503);}
  }
- try{return json(compare?await getTeamDeepDive(league as EspnDeepDiveSport,a!,b!,sample,request.signal):await getDeepDive(league as EspnDeepDiveSport,game,request.signal));}
- catch{return json({error:'Verified ESPN deep-dive data unavailable'},502);}
+ const started=Date.now(),idForDiagnostics=traceId(request);
+ try{
+  const report=compare?await getTeamDeepDive(league as EspnDeepDiveSport,a!,b!,sample,request.signal):await getDeepDive(league as EspnDeepDiveSport,game,request.signal);
+  recordProvider(idForDiagnostics,'espn','deep_dive','ok',started,{snapshotAt:report.fetchedAt,modelVersion:report.assessment.version,partial:report.coverage==='partial',httpStatus:200});
+  return json(report);
+ }catch{
+  recordProvider(idForDiagnostics,'espn','deep_dive','service_or_provider_error',started,{httpStatus:502});
+  return json({error:'Verified ESPN deep-dive data unavailable'},502);
+ }
 }
