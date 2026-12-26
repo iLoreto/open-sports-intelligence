@@ -103,18 +103,18 @@ export async function getMatchupAnalysis(league: EspnDeepDiveSport, eventId: str
   return analyzeTeams(league, teams, signal, { ...options, eventId, competition, season: summary.header?.season?.year, summaryInjuries: summary.injuries });
 }
 
-export async function getTeamComparisonAnalysis(league: EspnDeepDiveSport, leftPath: string, rightPath: string, sample: number, signal: AbortSignal) {
+export async function getTeamComparisonAnalysis(league: EspnDeepDiveSport, leftPath: string, rightPath: string, sample: number, signal: AbortSignal, fetcher: typeof fetch = fetch) {
   const sport = espnDeepDiveSports[league];
   // Resolve app NBA abbreviations or ESPN numeric IDs against the provider, never equate local NBA IDs with ESPN IDs.
   const teams = await Promise.all([leftPath,rightPath].map(async path => {
     if (!/^(?:[0-9]{1,12}|[a-z]{2,4})$/.test(path)) throw new Error('Invalid team identifier');
-    const profile = await fetchJson<{team?:Team}>(SITE + sport + '/teams/' + path, signal);
+    const profile = await fetchJson<{team?:Team}>(SITE + sport + '/teams/' + path, signal, fetcher);
     const id = String(profile.team?.id ?? ''), name = profile.team?.displayName || profile.team?.name || '';
     if (!/^[0-9]{1,12}$/.test(id) || !name || (/^[0-9]+$/.test(path) && id !== path)) throw new EspnResponseError('schema', 'ESPN team identity unavailable');
     return {id,name};
   }));
   if (teams[0].id === teams[1].id) throw new Error('Select two different teams');
-  return analyzeTeams(league,teams,signal,{deep:true,requestedSample:sample});
+  return analyzeTeams(league,teams,signal,{deep:true,requestedSample:sample,fetcher});
 }
 
 async function analyzeTeams(league: EspnDeepDiveSport, teams:{id:string;name:string}[], signal:AbortSignal, options:{deep?:boolean;eventId?:string;competition?:Competition;season?:number;summaryInjuries?:InjuryGroup[];requestedSample?:number;fetcher?:typeof fetch}) {
