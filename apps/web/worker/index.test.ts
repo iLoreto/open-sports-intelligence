@@ -392,6 +392,13 @@ test('Analyze returns rankings, each team’s last five games, deduplicated head
   assert.deepEqual(body.teams[0].injuries.map((injury: any) => injury.player), ['Injured player']);
   assert.equal(body.teams[1].injuries, null);
   assert.equal(body.teams[1].historyPartial, true);
+  const rpc = await mcpRequest('tools/call', {name:'analyze_matchup', arguments:{league:'nba',eventId:'123'}});
+  const payload = (await rpc.json() as any).result;
+  assert.equal(payload.isError,false);
+  const {fetchedAt: mcpTime,...mcpBody} = JSON.parse(payload.content[0].text);
+  const {fetchedAt: webTime,...webBody} = body;
+  assert.ok(mcpTime && webTime);
+  assert.deepEqual(mcpBody,webBody);
 });
 
 
