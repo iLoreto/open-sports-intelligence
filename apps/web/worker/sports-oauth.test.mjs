@@ -52,9 +52,9 @@ test('missing or wrong owner grant never reaches MoneyPuck service',async()=>{
  const r=await apiHandler(req(),e,{props:{ownerId:6209829},auth:validAuth});
  assert.equal(r.status,200);
  const listed=(await r.json()).result.tools;
- assert.equal(listed.length,22);
+ assert.equal(listed.length,23);
  assert.ok(listed.some(tool=>tool.name==='scan_markets'));
- assert.equal(new Set(listed.map(tool=>tool.name)).size,22);
+ assert.equal(new Set(listed.map(tool=>tool.name)).size,23);
  assert.deepEqual(listed.filter(tool=>!tool.annotations.readOnlyHint).map(tool=>tool.name),['get_ufcstats_fighter']);
  for(const tool of listed){
   assert.deepEqual(tool._meta.securitySchemes,[{type:'oauth2',scopes:['sports:read']}]);
@@ -64,7 +64,9 @@ test('missing or wrong owner grant never reaches MoneyPuck service',async()=>{
  // Missing private binding may limit the internal listing, but never expose a no-auth scheme.
  const {handleMcp}=await import('./mcp.ts');
  const subset=await handleMcp(req(),fetch,{},true,'6209829');
- const seven=(await subset.json()).result.tools;assert.equal(seven.length,12);
+ const seven=(await subset.json()).result.tools;assert.equal(seven.length,13);
+ assert.ok(seven.some(tool=>tool.name==='analyze_matchup'));
+ assert.ok(seven.every(tool=>!tool.name.startsWith('moneypuck_')));
  for(const tool of seven)assert.deepEqual(tool._meta.securitySchemes,[{type:'oauth2',scopes:['sports:read']}]);
 });
 test('callback refuses mismatched client and unbound state without contacting GitHub',async()=>{
@@ -223,7 +225,7 @@ test('all valid GitHub identities get equal full Sports Radar grants without fla
  };
  let moneyPuckCalls=0;const env={...e,OAUTH_PROVIDER:oauth,MONEYPUCK_MCP:{callTool:async(name,args)=>{moneyPuckCalls++;assert.equal(name,'get_dataset_status');assert.deepEqual(args,{});return JSON.stringify({content:[{type:'text',text:'{"stale":true}'}],isError:false});}}};
  const ownerList=(await (await apiHandler(rpc('tools/list'),env,{props:{ownerId:6209829},auth:validAuth})).json()).result.tools;
- assert.equal(ownerList.length,22);
+ assert.equal(ownerList.length,23);
  assert.ok(['scan_markets','get_ufcstats_fighter','get_ufcstats_snapshot','moneypuck_get_dataset_status','get_scoreboard'].every(name=>ownerList.some(tool=>tool.name===name)));
  const upstream=t.mock.method(globalThis,'fetch',async url=>{assert.equal(new URL(String(url)).hostname,'site.api.espn.com');return Response.json({events:[]});});
  for(const profile of [{id:12345,login:'regular-user'},{id:54321,login:'another-account'},{id:6209829,login:'renamed-owner'}]){
@@ -308,7 +310,7 @@ test('limiter failure/exhaustion is a recoverable tool error, not an auth error;
   const res=(await r.json()).result;assert.equal(res.isError,true);assert.equal(JSON.parse(res.content[0].text).code,code);
   assert.equal((await apiHandler(rpc('initialize',{protocolVersion:'2025-11-25'}),env,ctx)).status,200);
   assert.equal((await apiHandler(rpc('ping'),env,ctx)).status,200);
-  assert.equal((await (await apiHandler(rpc('tools/list'),env,ctx)).json()).result.tools.length,22);
+  assert.equal((await (await apiHandler(rpc('tools/list'),env,ctx)).json()).result.tools.length,23);
   assert.equal((await (await apiHandler(rpc('tools/call',{name:'get_health',arguments:{}}),env,ctx)).json()).result.isError,false);
  }
  const heavy=await apiHandler(rpc('tools/call',{name:'scan_markets',arguments:{provider:'novig',league:'nba',min:1,max:99}}),

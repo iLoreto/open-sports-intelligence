@@ -342,7 +342,8 @@ test('Analyze returns rankings, each team’s last five games, deduplicated head
   const l = { id: '2', displayName: 'Boston Celtics' };
   const r = { id: '20', displayName: 'Philadelphia 76ers' };
   const other = { id: '3', displayName: 'Opponent' };
-  const daysAgo = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
+  const fixtureNow = Date.now();
+  const daysAgo = (days: number) => new Date(fixtureNow - days * 86400000).toISOString();
   const event = (id: string, days: number, first: typeof l, second: typeof r) => ({
     id, date: daysAgo(days), competitions: [{ status: { type: { completed: true } }, competitors: [
       { team: first, score: { value: 104 } }, { team: second, score: '100' }
@@ -392,6 +393,13 @@ test('Analyze returns rankings, each team’s last five games, deduplicated head
   assert.deepEqual(body.teams[0].injuries.map((injury: any) => injury.player), ['Injured player']);
   assert.equal(body.teams[1].injuries, null);
   assert.equal(body.teams[1].historyPartial, true);
+  const rpc = await mcpRequest('tools/call', {name:'analyze_matchup', arguments:{league:'nba',eventId:'123'}});
+  const payload = (await rpc.json() as any).result;
+  assert.equal(payload.isError,false);
+  const {fetchedAt: mcpTime,...mcpBody} = JSON.parse(payload.content[0].text);
+  const {fetchedAt: webTime,...webBody} = body;
+  assert.ok(mcpTime && webTime);
+  assert.deepEqual(mcpBody,webBody);
 });
 
 

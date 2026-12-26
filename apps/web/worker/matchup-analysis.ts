@@ -38,8 +38,8 @@ type StandingGroup = { name?: string; standings?: { entries?: StandingEntry[] };
 type Poll = { name?: string; ranks?: { current?: number; team?: Team }[] };
 type PastGame = { id: string; date: string; teams: { id: string; name: string; score: number; homeAway: string | null }[] };
 
-async function fetchJson<T>(url: string, signal: AbortSignal): Promise<T> {
-  return await fetchEspnJson(url, fetch, 'web-analysis', signal) as unknown as T;
+async function fetchJson<T>(url: string, signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<T> {
+  return await fetchEspnJson(url, fetcher, 'web-analysis', signal) as unknown as T;
 }
 
 // Keep upstream status separate from the API's status. In particular, ESPN
@@ -89,9 +89,9 @@ function completedGames(schedule: Game[], before: number): PastGame[] {
   return [...result.values()].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }
 
-export async function getMatchupAnalysis(league: EspnDeepDiveSport, eventId: string, signal: AbortSignal, options: {deep?:boolean} = {}) {
+export async function getMatchupAnalysis(league: EspnDeepDiveSport, eventId: string, signal: AbortSignal, options: {deep?:boolean;fetcher?:typeof fetch} = {}) {
   const sport = espnDeepDiveSports[league];
-  const summary = await fetchJson<Summary>(SITE + sport + '/summary?event=' + eventId, signal);
+  const summary = await fetchJson<Summary>(SITE + sport + '/summary?event=' + eventId, signal, options.fetcher);
   const competition = Array.isArray(summary.header?.competitions) ? summary.header.competitions[0] : undefined;
   const teams = (Array.isArray(competition?.competitors) ? competition.competitors : []).map(contender => ({
     id: contender?.team?.id || '', name: contender?.team?.displayName || contender?.team?.name || ''
@@ -117,7 +117,7 @@ export async function getTeamComparisonAnalysis(league: EspnDeepDiveSport, leftP
   return analyzeTeams(league,teams,signal,{deep:true,requestedSample:sample});
 }
 
-async function analyzeTeams(league: EspnDeepDiveSport, teams:{id:string;name:string}[], signal:AbortSignal, options:{deep?:boolean;eventId?:string;competition?:Competition;season?:number;summaryInjuries?:InjuryGroup[];requestedSample?:number}) {
+async function analyzeTeams(league: EspnDeepDiveSport, teams:{id:string;name:string}[], signal:AbortSignal, options:{deep?:boolean;eventId?:string;competition?:Competition;season?:number;summaryInjuries?:InjuryGroup[];requestedSample?:number;fetcher?:typeof fetch}) {
   const sport=espnDeepDiveSports[league], competition=options.competition, eventId=options.eventId;
   const requestedSample=options.requestedSample ?? (options.deep?10:5);
   const sample=options.deep?Math.max(10,requestedSample):5;
@@ -129,14 +129,14 @@ async function analyzeTeams(league: EspnDeepDiveSport, teams:{id:string;name:str
   const before = Math.min(Date.now(), Number.isFinite(kickoff) ? kickoff : Date.now());
   const college = league.startsWith('ncaa');
   const [standings, poll, injuryFeed, histories] = await Promise.all([
-    fetchJson<StandingGroup>(STANDINGS + sport + '/standings', signal).catch(() => null),
-    college ? fetchJson<{ rankings?: Poll[] }>(SITE + sport + '/rankings', signal).catch(() => null) : null,
+    fetchJson<StandingGroup>(STANDINGS + sport + '/standings', signal, options.fetcher).catch(() => null),
+    college ? fetchJson<{ rankings?: Poll[] }>(SITE + sport + '/rankings', signal, options.fetcher).catch(() => null) : null,
     Array.isArray(options.summaryInjuries) ? { injuries: options.summaryInjuries } :
-      fetchJson<{ injuries?: InjuryGroup[] }>(SITE + sport + '/injuries?limit=1000', signal).catch(() => null),
+      fetchJson<{ injuries?: InjuryGroup[] }>(SITE + sport + '/injuries?limit=1000', signal, options.fetcher).catch(() => null),
     Promise.all(teams.map(async team => {
       const results = await Promise.allSettled(seasons.map(async year => {
         const payload = await fetchJson<{ events?: Game[] }>(SITE + sport + '/teams/' + team.id + '/schedule' +
-          (year ? '?season=' + year : ''), signal);
+          (year ? '?season=' + year : ''), signal, options.fetcher);
         if (!Array.isArray(payload.events)) throw new EspnResponseError('schema', 'ESPN schedule unavailable');
         return payload.events;
       }));

@@ -1,8 +1,9 @@
+import { analyzeMatchup } from './analysis-contract.ts';
 import { NBA_TEAMS, NBA_ABBREVIATIONS, espnComparison } from '../../sports-mcp-core/nba-history.ts';
 import type { MoneyPuckGateway } from './mcp.ts';
 import { configured, isSportsOAuthPath } from './sports-oauth-flow.mjs';
 import { handleDeepDive } from './deep-dive.ts';
-import { espnScoreValue as scoreValue, espnTeamSports, getMatchupAnalysis, analysisFailure, type EspnScore, type EspnTeamSport } from './matchup-analysis.ts';
+import { espnScoreValue as scoreValue, type EspnScore } from './matchup-analysis.ts';
 import { getNationsScoreboard } from './nations-scoreboard.ts';
 import { moneyPuckComparison } from './moneypuck.ts';
 import type { ScanDatabase } from './scan-cache.ts';
@@ -45,19 +46,8 @@ async function dispatch(request: Request, env: Environment, ctx?:unknown): Promi
       if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
       const league = url.searchParams.get('league') || '';
       const game = url.searchParams.get('game') || '';
-      if (!Object.hasOwn(espnTeamSports, league) || !/^\d{1,12}$/.test(game)) {
-        return json({ error: 'Select a supported ESPN matchup.' }, 400);
-      }
-      const started = Date.now(), id = traceId(request);
-      try {
-        const report = await getMatchupAnalysis(league as EspnTeamSport, game, request.signal);
-        recordProvider(id,'espn','espn_read','ok',started,{snapshotAt:report.fetchedAt,partial:report.historyPartial,httpStatus:200});
-        return json(report);
-      } catch (error) {
-        const failure = analysisFailure(error, 'ESPN matchup analysis unavailable');
-        recordProvider(id,'espn','espn_read',failure.errorCode?'provider_error':'service_or_provider_error',started,failure);
-        return json(failure, 502);
-      }
+      const response = await analyzeMatchup(league, game, request.signal, traceId(request));
+      return json(response.value, response.status);
     }
 
     if (url.pathname === '/api/markets/scan') {
