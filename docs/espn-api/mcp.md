@@ -110,3 +110,16 @@ Cloudflare Workers Rate Limiting bindings are declared in wrangler.jsonc and req
 HTTP API: exhausted bucket returns 429 with Retry-After: 60, code RATE_LIMITED and retryAfterSeconds. Missing, malformed or throwing binding returns 503 with RATE_LIMIT_UNAVAILABLE and the same retry guidance. MCP returns an HTTP 200 JSON-RPC tool result with isError true, equivalent JSON text and Retry-After, not an authentication error. Discovery and health remain usable even in a limiter outage; other provider-bound calls fail closed. A rate_limit diagnostic contains only request correlation, provider, fixed scope, outcome and retry seconds. Wait before retrying; never reconnect merely because a tool hit a temporary budget.
 
 After CI/owner approval: verify Wrangler dry-run and active bindings; confirm live login/discovery, normal ESPN and MoneyPuck reads for owner and beta user, manual market scan if eligible, portal routes and logs. Exercise rejection/recovery using isolated test bindings rather than flooding production. Check actual quota behavior and application diagnostics before adjusting initial engineering ceilings. This first increment does not claim global concurrency protection, per-subrequest quotas, dedicated-Worker coverage, exact usage reconciliation, or commercial tiers; keep #124 open for those engineering items. Do not change membership policy.
+
+## Cross-service regression gate (#120, first increment)
+
+From `apps/web` with Node 24, run `npm run test:regression` before every Sports Radar PR. The Build web workflow uses this same command on every pull request and main push, before typecheck/build. Node's test runner discovers fixture files in the scoped sports directories, so additional `*.test.*` files under those directories are included without editing the workflow. The previous targeted scripts remain available for quick debugging. Existing dedicated MCP workflows, private MoneyPuck release checks, SDK runtime smoke, Worker dry bundle, Angular build and pinned Playwright tests remain enabled.
+
+| Fixture coverage | Scope |
+| --- | --- |
+| Portal/API, general MCP, OAuth, admission limits, cache, analytics and catalog | `apps/web/worker` |
+| Novig public-contract fixtures | `apps/web/scripts` |
+| Shared transport/services and basketball, soccer, tennis MCP | `apps/sports-mcp-core`, `apps/basketball-mcp`, `apps/soccer-mcp`, `apps/tennis-mcp` |
+| MoneyPuck provider RPC, dataset freshness, harvest/recovery and gateway integration | `apps/moneypuck-core`, `apps/moneypuck-mcp`, `apps/moneypuck-harvester` |
+
+The suite runs offline fixture tests, not the live Novig probe, production smoke or private release operations. It does not use live credentials, initiate provider refreshes or deploy Workers. DevOps MCP has its separate CI and is outside this Sports Radar fixture gate. Node 24 baseline for this candidate: 18 fixture files, 225 tests passing, none skipped. Counts may grow. This keeps cross-module failures (for example the #220/#221 MoneyPuck fixture regression) visible in the main build rather than only in a path-triggered workflow. It does not establish full league/tool or API/MCP parity, independently verified CI or installed beta-account acceptance; those remain tracked in #120 and #117. Verify the separate live checks and review actual CI before merge.
