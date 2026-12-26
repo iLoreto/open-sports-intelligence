@@ -110,3 +110,9 @@ export function recordProvider(id:string|null, provider:Provider, operation:'mar
     modelVersion:typeof fields.modelVersion==='string'&&modelVersions.has(fields.modelVersion)?fields.modelVersion:null,
     partial:typeof fields.partial==='boolean'?fields.partial:null,payloadBytes:boundedNumber(fields.payloadBytes)});
 }
+
+/** Never emit the limiter key or the underlying identity/network. */
+export function recordRateLimit(id:string|null,provider:Provider,scope:'client'|'provider'|'heavy'|'service',
+  outcome:'throttled'|'unavailable'):void {
+  emit(id,'rate_limit',{provider,scope,outcome,retryAfterSeconds:60});
+}

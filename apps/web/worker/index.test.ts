@@ -1,9 +1,15 @@
 import { assessMatchup } from './deep-dive-forecast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker from './index.ts';
-import { handleMcp } from './mcp.ts';
+import realWorker from './index.ts';
+import { handleMcp as realMcp } from './mcp.ts';
 import { observeRequest, REQUEST_ID_HEADER } from './diagnostics.ts';
+
+const allow={limit:async()=>({success:true})};
+const rateBindings={SPORTS_CLIENT_RATE_LIMIT:allow,SPORTS_SERVICE_RATE_LIMIT:allow,SPORTS_PROVIDER_RATE_LIMIT:allow,SPORTS_HEAVY_RATE_LIMIT:allow};
+const worker={fetch:(req:Request,env:Parameters<typeof realWorker.fetch>[1],ctx?:unknown)=>realWorker.fetch(req,{...rateBindings,...env},ctx)};
+const handleMcp=(req:Request,fetcher:typeof fetch=fetch,env:Parameters<typeof realMcp>[2]={},authorized=false)=>
+  realMcp(req,fetcher,{...rateBindings,...env},authorized,authorized?'12345':undefined);
 
 const scoreboardGame = (state: 'in' | 'pre' | 'post', hoursFromNow = 2) => ({
   date: new Date(Date.now() + hoursFromNow * 3600000).toISOString(),
@@ -1474,4 +1480,63 @@ test('NFL rejects PUSH/segment/other-sport markets, completed games and cross-le
   const wrong=structuredClone(market);wrong.outcomes[0].name='GSW';
   const wrongGame=structuredClone(game);wrongGame.competitions[0].competitors[0].team.id='9';
   assert.equal((await run(wrong,event,wrongGame)).markets.length,0);
+});
+
+test('portal admission limits share provider/action/service keys and never expose the client network',async t=>{
+  const calls:{scope:string;key:string}[]=[],logs:unknown[]=[];
+  t.mock.method(console,'log',(entry:unknown)=>logs.push(entry));
+  const limiter=(scope:string,success:boolean)=>({limit:async({key}:{key:string})=>{calls.push({scope,key});return {success};}});
+  const noFetch=t.mock.method(globalThis,'fetch',async()=>{throw Error('unexpected upstream');});
+  const env={ASSETS:assets,SPORTS_CLIENT_RATE_LIMIT:limiter('client',true),SPORTS_PROVIDER_RATE_LIMIT:limiter('provider',true),
+    SPORTS_HEAVY_RATE_LIMIT:limiter('heavy',true),SPORTS_SERVICE_RATE_LIMIT:limiter('service',false)};
+  const scan=async(ip:string,forwarded:string)=>realWorker.fetch(new Request('https://example.test/api/markets/scan?provider=novig&league=nba&min=1&max=99',{
+    method:'POST',headers:{'CF-Connecting-IP':ip,'X-Forwarded-For':forwarded}}),env);
+  const first=await scan('192.0.2.10','198.51.100.20');
+  assert.equal(first.status,429);assert.equal(first.headers.get('Retry-After'),'60');
+  assert.equal(first.headers.get('Cache-Control'),'no-store');
+  assert.deepEqual(await first.json(),{error:'Sports Radar is temporarily busy. Retry in 60 seconds.',code:'RATE_LIMITED',retryAfterSeconds:60});
+  assert.deepEqual(calls.map(c=>c.scope),['client','provider','heavy','service']);
+  assert.match(calls[0].key,/^[a-f0-9]{64}$/);
+  assert.deepEqual(calls.slice(1).map(c=>c.key),['novig','novig','sports-radar']);
+  const key=calls[0].key;
+  await scan('192.0.2.10','198.51.100.21');assert.equal(calls[4].key,key);
+  await scan('192.0.2.11','198.51.100.20');assert.notEqual(calls[8].key,key);
+  assert.equal(noFetch.mock.callCount(),0);
+  assert.doesNotMatch(JSON.stringify(logs),/192\.0\.2\.|198\.51\.100\./);
+  assert.ok(!JSON.stringify(logs).includes(key));
+  assert.ok(logs.some((l:any)=>l.event==='rate_limit'&&l.scope==='service'&&l.outcome==='throttled'));
+});
+
+test('portal endpoint coverage, limiter outage and unrelated routes',async t=>{
+  const noFetch=t.mock.method(globalThis,'fetch',async()=>{throw Error('unexpected upstream');});
+  const dead={limit:async()=>{throw Error('private binding details');}};
+  const env={ASSETS:assets,...rateBindings,SPORTS_CLIENT_RATE_LIMIT:dead};
+  for(const [path,method] of [
+    ['/api/markets/scan?provider=kalshi&league=nba&min=1&max=99','POST'],
+    ['/api/games/deep-dive?league=nba&game=123','GET'],['/api/teams/deep-dive?league=nba&left=1&right=2','GET'],
+    ['/api/games/analyze?league=nba&game=123','GET'],['/api/nba/compare?left=1&right=2','GET'],
+    ['/api/nhl/xg-comparison?left=BOS&right=NYR','GET'],['/api/nations/scoreboard','GET'],
+    ['/api/leagues/nhl/teams','GET'],['/api/leagues/nfl/compare?left=1&right=2','GET']
+  ]){
+    const response=await realWorker.fetch(request(path,method),env);
+    assert.equal(response.status,503,path);assert.equal(response.headers.get('Retry-After'),'60');
+    assert.equal((await response.json() as any).code,'RATE_LIMIT_UNAVAILABLE');
+  }
+  assert.equal((await realWorker.fetch(request('/api/nba/compare?left=1&right=2'),{ASSETS:assets})).status,503);
+  for(const path of ['/health','/api/health','/api/nba/teams','/'])assert.equal((await realWorker.fetch(request(path),env)).status,200,path);
+  assert.equal((await realWorker.fetch(request('/api/markets/scan','GET'),env)).status,405);
+  assert.equal((await realWorker.fetch(request('/api/markets/scan?provider=unknown','POST'),env)).status,400);
+  assert.equal(noFetch.mock.callCount(),0);
+});
+
+test('heavy provider and normal requests use separate budgets but common service/provider keys',async()=>{
+  const {toolAction,webAction}=await import('./rate-limit.ts');
+  assert.deepEqual(toolAction('scan_markets',{provider:'kalshi'}),webAction(request('/api/markets/scan','POST')));
+  assert.deepEqual(toolAction('scan_markets',{provider:'novig'}),webAction(request('/api/markets/scan?provider=novig','POST')));
+  assert.deepEqual(toolAction('get_scoreboard',{}),webAction(request('/api/games/analyze')));
+  assert.deepEqual(toolAction('moneypuck_get_dataset_status',{}),webAction(request('/api/nhl/xg-comparison')));
+  assert.deepEqual(toolAction('get_ufcstats_fighter',{}),{provider:'ufcstats',heavy:'ufcstats_browser'});
+  assert.deepEqual(toolAction('get_ufcstats_snapshot',{}),{provider:'ufcstats'});
+  assert.deepEqual(webAction(request('/api/games/deep-dive')),{provider:'espn',heavy:'deep_dive'});
+  assert.equal(toolAction('get_health',{}),null);
 });

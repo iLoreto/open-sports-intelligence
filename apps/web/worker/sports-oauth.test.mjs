@@ -5,7 +5,8 @@ import {ORIGIN,RESOURCE,allowedClient,githubAuthorizeUrl,authHandler,apiHandler,
 const worker=createGateway({fetch(){throw Error('Disabled gateway must never contact OAuth runtime')}});
 const client={clientId:'https://chatgpt.com/oauth/client.json',redirectUri:'https://chatgpt.com/connector_platform_oauth_redirect',scope:['sports:read']};
 const validAuth={scope:['sports:read'],userId:'6209829',clientId:client.clientId,audience:RESOURCE};
-const e={MONEYPUCK_GATEWAY_ACCESS:'enabled',SPORTS_GITHUB_CLIENT_ID:'test-id',SPORTS_GITHUB_CLIENT_SECRET:'test-secret',MONEYPUCK_MCP:{callTool:async()=>JSON.stringify({content:[{type:'text',text:'{"stale":true}'}],isError:false})},OAUTH_KV:{}};
+const allow={limit:async()=>({success:true})};
+const e={SPORTS_CLIENT_RATE_LIMIT:allow,SPORTS_SERVICE_RATE_LIMIT:allow,SPORTS_PROVIDER_RATE_LIMIT:allow,SPORTS_HEAVY_RATE_LIMIT:allow,MONEYPUCK_GATEWAY_ACCESS:'enabled',SPORTS_GITHUB_CLIENT_ID:'test-id',SPORTS_GITHUB_CLIENT_SECRET:'test-secret',MONEYPUCK_MCP:{callTool:async()=>JSON.stringify({content:[{type:'text',text:'{"stale":true}'}],isError:false})},OAUTH_KV:{}};
 test('exact ChatGPT client and redirect remain required',()=>{
  assert.equal(allowedClient(client),true);
  assert.equal(allowedClient({...client,redirectUri:'https://evil.example/'}),false);
@@ -62,7 +63,7 @@ test('missing or wrong owner grant never reaches MoneyPuck service',async()=>{
  }
  // Missing private binding may limit the internal listing, but never expose a no-auth scheme.
  const {handleMcp}=await import('./mcp.ts');
- const subset=await handleMcp(req(),fetch,{},true);
+ const subset=await handleMcp(req(),fetch,{},true,'6209829');
  const seven=(await subset.json()).result.tools;assert.equal(seven.length,12);
  for(const tool of seven)assert.deepEqual(tool._meta.securitySchemes,[{type:'oauth2',scopes:['sports:read']}]);
 });
@@ -265,4 +266,63 @@ test('non-owner grants fail closed for mismatched identity, wrong scope/client/a
  assert.equal((await apiHandler(rpc('tools/list'),{...e,MONEYPUCK_GATEWAY_ACCESS:'disabled'},ctx)).status,503);
  const {handleMcp}=await import('./mcp.ts');
  assert.equal((await handleMcp(rpc('tools/list'),fetch,e)).status,401);
+});
+
+test('identical GitHub-account admission budget for legacy owner and ordinary beta accounts; token/IP/spoofed headers do not change identity',async t=>{
+ const keys=[],providerKeys=[];
+ const clientLimiter={limit:async({key})=>{keys.push(key);return {success:true};}};
+ const env={...e,SPORTS_CLIENT_RATE_LIMIT:clientLimiter,SPORTS_PROVIDER_RATE_LIMIT:{limit:async({key})=>{providerKeys.push(key);return {success:false};}}};
+ const noFetch=t.mock.method(globalThis,'fetch',async()=>{throw Error('throttled request reached provider');});
+ const user=id=>({props:{githubUserId:id},auth:{...validAuth,userId:id}});
+ const owner={props:{ownerId:6209829},auth:validAuth};
+ const req=(auth='token-one',network='192.0.2.10',name='get_scoreboard')=>new Request(RESOURCE,{method:'POST',
+   headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth,'CF-Connecting-IP':network,'X-GitHub-Id':'9999'},
+   body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:{league:'nba',date:'20261225'}}})});
+ for(const [ctx,token,ip] of [[owner,'token-one','192.0.2.10'],[user('6209829'),'token-two','192.0.2.11'],[user('12345'),'token-three','192.0.2.10'],[user('12345'),'token-four','192.0.2.11']]){
+  const r=await apiHandler(req(token,ip),env,ctx);
+  assert.equal(r.status,200);assert.equal(r.headers.get('Retry-After'),'60');
+  const body=(await r.json()).result;assert.equal(body.isError,true);
+  assert.equal(JSON.parse(body.content[0].text).code,'RATE_LIMITED');assert.equal(JSON.parse(body.content[0].text).retryAfterSeconds,60);
+ }
+ assert.equal(keys.length,4);assert.match(keys[0],/^[a-f0-9]{64}$/);
+ assert.equal(keys[0],keys[1]);assert.equal(keys[2],keys[3]);assert.notEqual(keys[0],keys[2]);
+ assert.deepEqual(providerKeys,['espn','espn','espn','espn']);
+ const denied=await apiHandler(req(),env,{props:{githubUserId:'12345'},auth:validAuth});
+ assert.equal(denied.status,403);assert.equal(keys.length,4);assert.equal(noFetch.mock.callCount(),0);
+});
+
+test('limiter failure/exhaustion is a recoverable tool error, not an auth error; discovery and health remain available',async t=>{
+ const blocked={limit:async()=>({success:false})};
+ const noFetch=t.mock.method(globalThis,'fetch',async()=>{throw Error('denied request reached provider');});
+ const ctx={props:{githubUserId:'12345'},auth:{...validAuth,userId:'12345'}};
+ const rpc=(method,params={})=>new Request(RESOURCE,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+ const score={name:'get_scoreboard',arguments:{league:'nba',date:'20261225'}};
+ for(const [binding,limiter,code] of [
+  ['SPORTS_CLIENT_RATE_LIMIT',blocked,'RATE_LIMITED'],['SPORTS_SERVICE_RATE_LIMIT',blocked,'RATE_LIMITED'],
+  ['SPORTS_PROVIDER_RATE_LIMIT',undefined,'RATE_LIMIT_UNAVAILABLE'],['SPORTS_CLIENT_RATE_LIMIT',{limit:async()=>{throw Error('secret limiter exception');}},'RATE_LIMIT_UNAVAILABLE'],
+  ['SPORTS_SERVICE_RATE_LIMIT',{limit:async()=>({success:'yes'})},'RATE_LIMIT_UNAVAILABLE']
+ ]){
+  const env={...e,[binding]:limiter};
+  const r=await apiHandler(rpc('tools/call',score),env,ctx);
+  assert.equal(r.status,200);assert.equal(r.headers.get('Retry-After'),'60');
+  const res=(await r.json()).result;assert.equal(res.isError,true);assert.equal(JSON.parse(res.content[0].text).code,code);
+  assert.equal((await apiHandler(rpc('initialize',{protocolVersion:'2025-11-25'}),env,ctx)).status,200);
+  assert.equal((await apiHandler(rpc('ping'),env,ctx)).status,200);
+  assert.equal((await (await apiHandler(rpc('tools/list'),env,ctx)).json()).result.tools.length,22);
+  assert.equal((await (await apiHandler(rpc('tools/call',{name:'get_health',arguments:{}}),env,ctx)).json()).result.isError,false);
+ }
+ const heavy=await apiHandler(rpc('tools/call',{name:'scan_markets',arguments:{provider:'novig',league:'nba',min:1,max:99}}),
+  {...e,SPORTS_HEAVY_RATE_LIMIT:blocked},ctx);
+ assert.equal(JSON.parse((await heavy.json()).result.content[0].text).code,'RATE_LIMITED');
+ assert.equal(noFetch.mock.callCount(),0);
+ const {handleMcp}=await import('./mcp.ts');
+ assert.equal((await handleMcp(rpc('tools/call',score),fetch,e,true)).status,401);
+});
+
+test('deployment declares four independent one-minute admission bindings without new secrets or tier flags',()=>{
+ const cfg=JSON.parse(readFileSync(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
+ assert.deepEqual(Object.fromEntries(cfg.ratelimits.map(({name,simple})=>[name,simple])),
+  {SPORTS_CLIENT_RATE_LIMIT:{limit:60,period:60},SPORTS_SERVICE_RATE_LIMIT:{limit:300,period:60},
+   SPORTS_PROVIDER_RATE_LIMIT:{limit:120,period:60},SPORTS_HEAVY_RATE_LIMIT:{limit:30,period:60}});
+ assert.equal(new Set(cfg.ratelimits.map(x=>x.namespace_id)).size,4);
 });
