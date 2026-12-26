@@ -2,13 +2,13 @@ import { getMatchupAnalysis, espnTeamSports, analysisFailure, type EspnTeamSport
 import { recordProvider } from './diagnostics.ts';
 
 export const matchupLeagues = Object.keys(espnTeamSports);
-export async function analyzeMatchup(league: unknown, eventId: unknown, signal: AbortSignal, correlationId: string | null) {
+export async function analyzeMatchup(league: unknown, eventId: unknown, signal: AbortSignal, correlationId: string | null, fetcher: typeof fetch = fetch) {
   if (typeof league !== 'string' || !Object.hasOwn(espnTeamSports, league) || typeof eventId !== 'string' || !/^\d{1,12}$/.test(eventId)) {
     return {status:400, value:{error:'Select a supported ESPN matchup.'}};
   }
   const started = Date.now();
   try {
-    const report = await getMatchupAnalysis(league as EspnTeamSport, eventId, signal);
+    const report = await getMatchupAnalysis(league as EspnTeamSport, eventId, signal, {fetcher});
     recordProvider(correlationId,'espn','espn_read','ok',started,{snapshotAt:report.fetchedAt,partial:report.historyPartial,httpStatus:200});
     return {status:200,value:report};
   } catch (error) {
