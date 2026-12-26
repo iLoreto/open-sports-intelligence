@@ -76,7 +76,7 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
   if (Object.keys(args).some(k => !Object.hasOwn(schema.properties, k)) || schema.required.some(k => !Object.hasOwn(args, k)))
     return result({ error: 'Invalid tool arguments' }, true);
   if (name === 'analyze_matchup') {
-    const response = await analyzeMatchup(args.league,args.eventId,AbortSignal.timeout(90_000),correlationId);
+    const response = await analyzeMatchup(args.league,args.eventId,AbortSignal.timeout(90_000),correlationId,fetcher);
     return result(response.value,response.status !== 200);
   }
   if (name === 'scan_markets') {
