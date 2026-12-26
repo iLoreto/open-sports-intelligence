@@ -26,6 +26,7 @@ export function webAction(request:Request):Action|null {
 // Only call after matching a known catalog tool and validating the OAuth grant.
 export function toolAction(name:string,args:Record<string,unknown>):Action|null {
   if(name==='get_health')return null;
+  if(name==='deep_dive_matchup')return {provider:'espn',heavy:'deep_dive'};
   if(name==='scan_markets')return scanAction(args.provider);
   if(name.startsWith('moneypuck_'))return {provider:'moneypuck'};
   if(name==='get_ufcstats_fighter')return {provider:'ufcstats',heavy:'ufcstats_browser'};
