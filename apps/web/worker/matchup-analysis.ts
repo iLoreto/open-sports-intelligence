@@ -22,12 +22,8 @@ export const espnDeepDiveSports = {
   ligue1: 'soccer/fra.1', ligamx: 'soccer/mex.1', mls: 'soccer/usa.1'
 } as const;
 export type EspnDeepDiveSport = keyof typeof espnDeepDiveSports;
-export type EspnScore = string | number | { value?: number | string; displayValue?: string };
-
-export function espnScoreValue(score: EspnScore | undefined): number {
-  const value = typeof score === 'object' && score !== null ? score.value ?? score.displayValue : score;
-  return value === undefined || value === null || String(value).trim() === '' ? NaN : Number(value);
-}
+import { espnScoreValue, type EspnScore } from '../../sports-mcp-core/espn-score.ts';
+export { espnScoreValue, type EspnScore } from '../../sports-mcp-core/espn-score.ts';
 
 type Team = { id?: string; displayName?: string; name?: string };
 type Competitor = { team?: Team; score?: EspnScore; homeAway?: string };
