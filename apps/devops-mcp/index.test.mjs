@@ -25,8 +25,8 @@ function fixture({claims={},ahead=0,protectedBranch=false,prs=[],tip=head,provid
   if(u.pathname.endsWith('/pulls'))return reply(prs);
   if(u.pathname.endsWith('/environments/devops-owner'))return reply({protection_rules:approvalGate?[{type:'required_reviewers',prevent_self_review:false,reviewers:[{type:'User',reviewer:{login:'iLoreto'}}]}]:[]});
   if(u.pathname.endsWith('/deployments'))return reply([]);
-  if(u.pathname.endsWith('/api/health'))return reply({backgroundScanning:false});
-  if(u.pathname==='/mcp')return reply({jsonrpc:'2.0',id:1,result:{content:[{type:'text',text:JSON.stringify({source:'https://espn.example.test',fetchedAt:'2026-12-09T20:00:00Z',data:{events:[{id:'1'}]}})}],isError:false}});
+  if(u.pathname.endsWith('/api/health'))return reply({status:'ok',backgroundScanning:false});
+  if(u.pathname==='/mcp')return reply({jsonrpc:'2.0',id:1,result:{content:[{type:'text',text:JSON.stringify({source:'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261209&limit=100',fetchedAt:'2026-12-09T20:00:00Z',data:{events:[{id:'1'}]}})}],isError:false}});
   return reply({default_branch:'main',description});
  };
  return {calls,fetcher};
@@ -52,7 +52,7 @@ test('missing token challenges; invalid owner, issuer, audience, expiry, inactiv
 });
 test('read/write scopes and tool discovery',async()=>{
  const f=fixture({claims:{scope:'devops:read'}});const r=await rpc('tools/list',{},f);
- assert.equal(r.json.result.tools.length,10);assert.equal(r.json.result.tools.find(t=>t.name==='delete_branch').annotations.destructiveHint,true);
+ assert.equal(r.json.result.tools.length,11);assert.equal(r.json.result.tools.find(t=>t.name==='delete_branch').annotations.destructiveHint,true);
  assert.equal((await call('delete_branch',deletion,f,enabled)).status,403);
  assert.equal(f.calls.filter(x=>x.url.includes('api.github.com')).length,0);
  const init=await rpc('initialize',{protocolVersion:'2025-11-25'});assert.equal(init.json.result.protocolVersion,'2025-11-25');
@@ -83,7 +83,8 @@ test('description writes separately enabled, compare old and use dedicated token
 });
 test('deployment coverage and fixed live smoke route',async()=>{
  assert.deepEqual((await call('get_deployment_status')).value.deployments,[]);
- const f=fixture();assert.equal((await call('run_smoke_tests',{league:'champions',date:'20261209'},f)).value.mcp.events,1);
+ const f=fixture();assert.equal((await call('run_smoke_tests',{league:'champions',date:'20261209'},f,{...env,SPORTS_RADAR_OAUTH_ACCESS_TOKEN:'dummy-radar-token'})).value.mcp.events,1);
+ assert.equal(f.calls.find(x=>x.url.endsWith('/mcp')&&x.url.includes('workers.dev')).auth,'Bearer dummy-radar-token');
  assert.equal((await call('run_smoke_tests',{league:'champions',date:'20260230'})).json.result.isError,true);
 });
 test('invalid args and sanitized upstream failure',async()=>{
@@ -225,4 +226,149 @@ test('fixed runtime probes require owner read scope and forward no credentials; 
  const x=await call('probe_radar_runtime',{},failed,env);
  assert.equal(x.value.health.http,503);assert.equal(x.value.oauthDiscovery.resourceMatches,false);
  assert.equal(x.value.anonymousMcp.denied,false);
+});
+
+const radarOrigin='https://open-sports-intelligence.iloreto97.workers.dev';
+const radarEnv={...env,SPORTS_RADAR_OAUTH_ACCESS_TOKEN:'dedicated-radar-fixture-token'};
+const eventArgs={kind:'deep_dive_matchup',league:'nba',eventId:'123'};
+const teamArgs={kind:'deep_dive_teams',league:'nba',leftTeamId:'27',rightTeamId:'22',portalLeftId:'30',portalRightId:'25',sample:'10'};
+const oneWin={sample:1,wins:1,draws:0,losses:0,averageScored:105,averageAllowed:100};
+const baseReport=()=>({
+ source:'ESPN',snapshotId:'espn-normalized-v1:'+'a'.repeat(64),fetchedAt:'2026-12-26T21:00:00Z',historyPartial:false,
+ schemaVersion:1,reportType:'deep-dive',coverage:'partial',league:'nba',eventId:'123',eventDate:'2026-12-27T00:00:00Z',requestedSample:10,reportFingerprint:'b'.repeat(64),modelVersion:'historical-lean-v1',
+ teams:['27','22'].map(id=>({id,name:'Team '+id,historyPartial:false,poll:null,standing:null,injuries:null,recent:[{date:'2026-12-25T00:00:00Z',opponent:'Other',scored:105,allowed:100,result:'W',venue:'home'}],selected:{...oneWin},last5:{...oneWin},last10:{...oneWin},recentHome:{...oneWin},recentAway:{sample:0,wins:0,draws:0,losses:0,averageScored:null,averageAllowed:null}})),
+ headToHead:{sample:0,leftWins:0,rightWins:0,draws:0,meetings:[]},charts:[{id:'form'}],assessment:{version:'historical-lean-v1',probability:null},missing:[],notes:[]
+});
+function parityFixture({api=baseReport(),mcp=baseReport(),mcpStatus=200,apiStatus=200,rpcError=false,toolError=null,claims={},redirect=false,healthStatus=200,invalidEnvelope=false}={}){
+ const calls=[];
+ const fetcher=async(url,init={})=>{
+  const headers=new Headers(init.headers);
+  calls.push({url:String(url),method:init.method??'GET',auth:headers.get('Authorization'),body:init.body,redirect:init.redirect});
+  if(String(url)===issuer+'/introspect')return reply({...token,scope:'devops:read',...claims});
+  const u=new URL(url);assert.equal(u.origin,radarOrigin);
+  assert.equal(init.redirect,'manual');
+  assert.ok(init.signal);
+  if(u.pathname==='/api/health')return reply({status:'ok',backgroundScanning:false},healthStatus);
+  if(u.pathname==='/mcp'){
+   assert.equal(headers.get('Authorization'),'Bearer dedicated-radar-fixture-token');
+   if(redirect)return new Response('do not follow',{status:307,headers:{Location:'https://evil.test/collect'}});
+   if(mcpStatus!==200)return new Response('redacted-secret',{status:mcpStatus,headers:{'WWW-Authenticate':'Bearer error="invalid_token"'}});
+   if(invalidEnvelope)return reply({jsonrpc:'2.0',id:9,result:{}});
+   if(rpcError)return reply({jsonrpc:'2.0',id:1,error:{code:-32602,message:'redacted-secret'}});
+   const p=toolError??mcp;
+   return reply({jsonrpc:'2.0',id:1,result:{isError:!!toolError,content:[{type:'text',text:JSON.stringify(p)}]}});
+  }
+  assert.equal(headers.get('Authorization'),null);
+  assert.equal(headers.get('Cookie'),null);
+  return reply(api,apiStatus);
+ };
+ return {calls,fetcher};
+}
+const radarCalls=f=>f.calls.filter(c=>c.url.startsWith(radarOrigin));
+test('production parity is owner read-only; validates required, irrelevant and unknown arguments before upstream',async()=>{
+ const f=parityFixture();
+ const discovery=await rpc('tools/list',{},f);
+ const t=discovery.json.result.tools.find(t=>t.name==='verify_analysis_parity');
+ assert.equal(t.annotations.readOnlyHint,true);assert.equal(t.annotations.destructiveHint,false);
+ assert.deepEqual(t._meta.securitySchemes,[{type:'oauth2',scopes:['devops:read']}]);
+ assert.deepEqual(t.inputSchema.required,['kind','league']);
+ for(const args of [{...eventArgs,league:'ufc'},{...eventArgs,eventId:'../evil'}, {...eventArgs,kind:'analyze_matchup',league:'epl'}, {...eventArgs,leftTeamId:'1'}, {...teamArgs,portalLeftId:'31'}, {...teamArgs,portalLeftId:'25'}, {...teamArgs,rightTeamId:'27'},{...teamArgs,sample:'15'}]){
+  const r=await call('verify_analysis_parity',args,f,radarEnv);assert.equal(r.json.result.isError,true);
+ }
+ assert.equal((await call('verify_analysis_parity',{...eventArgs,url:'https://evil.test'},f,radarEnv)).json.error.code,-32602);
+ assert.equal((await call('verify_analysis_parity',{league:'nba'},f,radarEnv)).json.error.code,-32602);
+ assert.equal((await call('verify_analysis_parity',eventArgs,parityFixture({claims:{scope:'devops:write'}}),radarEnv)).status,403);
+ assert.equal(radarCalls(f).length,0);
+});
+test('missing or malformed independent OAuth secret does not call MCP and never claims PASS',async()=>{
+ for(const e of [env,{...env,SPORTS_RADAR_OAUTH_ACCESS_TOKEN:'bad token'}]){
+  const f=parityFixture();
+  const p=await call('verify_analysis_parity',eventArgs,f,e);
+  assert.equal(p.value.status,'BLOCKED_AUTH');assert.equal(p.value.mcp.status,'credential_missing');assert.equal(p.value.matches,null);
+  const s=await call('run_smoke_tests',{league:'nba',date:'20261226'},f,e);
+  assert.equal(s.value.status,'BLOCKED_AUTH');assert.equal(s.value.health.status,'ok');assert.equal(s.value.mcp.authenticated,false);
+  assert.deepEqual(radarCalls(f).map(c=>c.url),[radarOrigin+'/api/health']);
+ }
+});
+test('401/403, redirects, provider errors, RPC failures and rate limits remain separate, sanitized and never compare',async()=>{
+ for(const [opts,status,detail] of [
+  [{mcpStatus:401},'BLOCKED_AUTH','unauthorized'],[{mcpStatus:403},'BLOCKED_AUTH','forbidden'],
+  [{redirect:true},'UNAVAILABLE','unexpected_redirect'],[{mcpStatus:429},'UNAVAILABLE','rate_limited'],
+  [{mcpStatus:502},'UNAVAILABLE','http_error'],[{rpcError:true},'UNAVAILABLE','rpc_error'],
+  [{toolError:{error:'redacted-secret',httpStatus:401}},'UNAVAILABLE','tool_error'],
+  [{toolError:{code:'RATE_LIMITED'}},'UNAVAILABLE','rate_limited'],[{invalidEnvelope:true},'UNAVAILABLE','invalid_response'],
+  [{mcp:{...baseReport(),snapshotId:null}},'UNAVAILABLE','invalid_response'],
+  [{mcp:{...baseReport(),coverage:undefined}},'UNAVAILABLE','invalid_response']
+ ]){
+  const f=parityFixture(opts),r=await call('verify_analysis_parity',eventArgs,f,radarEnv);
+  assert.equal(r.value.status,status);assert.equal(r.value.mcp.status,detail);
+  assert.equal(r.value.api.status,'not_run');assert.equal(r.value.matches,null);
+  assert.equal(radarCalls(f).length,1);assert.doesNotMatch(JSON.stringify(r.json),/redacted-secret|dedicated-radar-fixture-token/);
+ }
+ const f=parityFixture({apiStatus:503});
+ const r=await call('verify_analysis_parity',eventArgs,f,radarEnv);assert.equal(r.value.status,'UNAVAILABLE');assert.equal(r.value.api.http,503);
+});
+test('same canonical report matches despite retrieval timestamp and map key order; same snapshot stats drift fails',async()=>{
+ const p=baseReport(),m={...Object.fromEntries(Object.entries(p).reverse()),fetchedAt:'2026-12-26T21:01:00Z'};
+ const f=parityFixture({api:p,mcp:m}),r=await call('verify_analysis_parity',eventArgs,f,radarEnv);
+ assert.equal(r.value.status,'MATCH');assert.equal(r.value.matches.normalizedReport,true);assert.equal(r.value.api.coverage,'partial');assert.equal(r.value.matches.snapshot,true);
+ assert.deepEqual(r.value.differingFields,[]);
+ const calls=radarCalls(f);assert.equal(calls[0].url,radarOrigin+'/mcp');assert.equal(calls[1].url,radarOrigin+'/api/games/deep-dive?league=nba&game=123');
+ assert.deepEqual(JSON.parse(calls[0].body).params,{name:'deep_dive_matchup',arguments:{league:'nba',eventId:'123'}});
+ const changed=baseReport();changed.teams[0].recent[0].scored=106;
+ const drift=await call('verify_analysis_parity',eventArgs,parityFixture({mcp:changed}),radarEnv);
+ assert.equal(drift.value.status,'MISMATCH');assert.deepEqual(drift.value.differingFields,['teams']);
+});
+test('different snapshots are inconclusive; model or identity differences are mismatches even with changed inputs',async()=>{
+ const changed={...baseReport(),snapshotId:'espn-normalized-v1:'+'c'.repeat(64),reportFingerprint:'d'.repeat(64)};
+ let r=await call('verify_analysis_parity',eventArgs,parityFixture({mcp:changed}),radarEnv);
+ assert.equal(r.value.status,'DATA_CHANGED');assert.equal(r.value.matches.snapshot,false);
+ r=await call('verify_analysis_parity',eventArgs,parityFixture({mcp:{...changed,modelVersion:'new-v2',assessment:{version:'new-v2',probability:null}}}),radarEnv);
+ assert.equal(r.value.status,'MISMATCH');assert.equal(r.value.matches.model,false);
+ changed.teams.reverse();
+ r=await call('verify_analysis_parity',eventArgs,parityFixture({mcp:changed}),radarEnv);
+ assert.equal(r.value.status,'MISMATCH');assert.equal(r.value.matches.teams,false);
+});
+test('NBA team comparison uses distinct portal and ESPN ids, validates returned team identities, supports other leagues',async()=>{
+ const p={...baseReport(),eventId:null,eventDate:null};
+ const f=parityFixture({api:p,mcp:p});
+ assert.equal((await call('verify_analysis_parity',teamArgs,f,radarEnv)).value.status,'MATCH');
+ const [m,a]=radarCalls(f);
+ assert.deepEqual(JSON.parse(m.body).params.arguments,{league:'nba',leftTeamId:'27',rightTeamId:'22',sample:10});
+ assert.equal(a.url,radarOrigin+'/api/teams/deep-dive?league=nba&left=30&right=25&sample=10');
+ const wrong={...p,teams:[{...p.teams[0],id:'30'},p.teams[1]]};
+ assert.equal((await call('verify_analysis_parity',teamArgs,parityFixture({api:wrong,mcp:wrong}),radarEnv)).value.status,'MISMATCH');
+ const nonNba={...p,league:'nhl',requestedSample:5};
+ const args={kind:'deep_dive_teams',league:'nhl',leftTeamId:'27',rightTeamId:'22',sample:'5'};
+ const n=parityFixture({api:nonNba,mcp:nonNba});
+ assert.equal((await call('verify_analysis_parity',args,n,radarEnv)).value.status,'MATCH');
+ assert.equal(radarCalls(n)[1].url,radarOrigin+'/api/teams/deep-dive?league=nhl&left=27&right=22&sample=5');
+});
+test('standard analysis has no invented fingerprint/model; partial history is preserved',async()=>{
+ const p={source:'ESPN',snapshotId:baseReport().snapshotId,fetchedAt:baseReport().fetchedAt,historyPartial:true,teams:baseReport().teams,headToHead:[]};
+ const f=parityFixture({api:p,mcp:p});
+ const r=await call('verify_analysis_parity',{...eventArgs,kind:'analyze_matchup'},f,radarEnv);
+ assert.equal(r.value.status,'MATCH');assert.equal(r.value.api.historyPartial,true);assert.equal(r.value.api.modelVersion,null);assert.equal(r.value.matches.fingerprint,null);
+ assert.equal(radarCalls(f)[1].url,radarOrigin+'/api/games/analyze?league=nba&game=123');
+ const bad={...p,modelVersion:'unexpected',reportFingerprint:'b'.repeat(64)};
+ assert.equal((await call('verify_analysis_parity',{...eventArgs,kind:'analyze_matchup'},parityFixture({api:bad,mcp:bad}),radarEnv)).value.status,'UNAVAILABLE');
+});
+test('smoke reports authentication failure without falsely claiming health outage',async()=>{
+ const f=parityFixture({mcpStatus:401}),args={league:'nba',date:'20261226'};
+ const r=await call('run_smoke_tests',args,f,radarEnv);
+ assert.equal(r.value.status,'BLOCKED_AUTH');assert.equal(r.value.health.status,'ok');assert.equal(r.value.mcp.status,'unauthorized');assert.equal(r.value.mcp.authenticated,false);
+ const missing=await call('run_smoke_tests',args,parityFixture({healthStatus:503}),env);
+ assert.equal(missing.value.status,'UNAVAILABLE');
+});
+test('oversize body, malformed payload and invalid correlation IDs cannot become acceptance evidence',async()=>{
+ const f=parityFixture();
+ const wrapped={...f,fetcher:async(url,init)=>{
+  if(String(url)===radarOrigin+'/mcp')return new Response('x'.repeat(2*1024*1024+1),{headers:{'X-Sports-Request-Id':'redacted-secret'}});
+  return f.fetcher(url,init);
+ }};
+ const r=await call('verify_analysis_parity',eventArgs,wrapped,radarEnv);
+ assert.equal(r.value.status,'UNAVAILABLE');assert.equal(r.value.mcp.status,'invalid_response');assert.equal(r.value.mcp.requestId,null);
+ assert.equal(r.value.api.status,'not_run');assert.doesNotMatch(JSON.stringify(r.json),/redacted-secret/);
+ const smoke=await call('run_smoke_tests',{league:'nba',date:'20261226'},parityFixture({toolError:{error:'provider unavailable'}}),radarEnv);
+ assert.equal(smoke.value.status,'UNAVAILABLE');assert.equal(smoke.value.mcp.authenticated,null);
 });

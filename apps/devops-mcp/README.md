@@ -12,7 +12,8 @@ Ticket #154; related #153, #107. Separate Worker from Sports Radar's public MCP.
 | update_repository_description | devops:read + devops:write | Separately disabled metadata write; compare expected old description and require explicit new-text confirmation |
 | create_repository | devops:read + devops:write | Separately disabled; exact owner approval, dedicated credential and immutable owner ID check; creates one new personal repository only |
 | get_deployment_status | devops:read | GitHub deployments/status records only; not direct Cloudflare deployment state |
-| run_smoke_tests | devops:read | Fixed Sports Radar API health and actual NBA/NHL/Champions scoreboard MCP probe; explicit date |
+| run_smoke_tests | devops:read | Fixed Sports Radar health and authenticated NBA/NHL/Champions scoreboard; explicit date, blocked-auth is not a pass |
+| verify_analysis_parity | devops:read | One paired production REST/MCP analysis; same snapshot, model, statistics and fingerprint checks |
 
 ## Configure GitHub login (owner action)
 
@@ -53,7 +54,7 @@ References: https://developers.openai.com/plugins/build/auth ; https://modelcont
 The existing owner-authenticated DevOps MCP now provides a separate candidate path for production deployment diagnosis, without the official ChatGPT Cloudflare connector or Cloudflare OAuth consent loop. Do not change GitHub OAuth credentials, scopes or write flags.
 
 - `get_cf_deployments {}`: GET the fixed Sports Radar Worker deployment list using a dedicated server-side Cloudflare token. The first entry is active per Cloudflare's API contract. Return up to five deployment IDs, creation timestamps and version traffic percentages, limited PR/explicit full SHA hints parsed from deployment annotations if present, and the independently retrieved GitHub main SHA. No raw annotations, account IDs, emails, settings, bindings, secrets or provider error bodies are returned. Cloudflare version UUIDs are not Git commit SHAs; an annotation match is not verified build provenance. Missing annotation or GitHub data leaves the comparison unverified.
-- `probe_radar_runtime {}`: fixed anonymous GET /api/health, GET /.well-known/oauth-protected-resource/mcp and POST /mcp tools/list without credentials. No Cloudflare/GitHub/owner token forwarded. Return only HTTP status and shape/challenge checks; expected 401 Bearer challenge does not mean MCP is broken. A 200 anonymous response is not authenticated acceptance. The older `run_smoke_tests` is unchanged and may fail against the OAuth-protected MCP. Neither new tool reads actual Worker exceptions or metrics.
+- `probe_radar_runtime {}`: fixed anonymous GET /api/health, GET /.well-known/oauth-protected-resource/mcp and POST /mcp tools/list without credentials. No Cloudflare/GitHub/owner token forwarded. Return only HTTP status and shape/challenge checks; expected 401 Bearer challenge does not mean MCP is broken. A 200 anonymous response is not authenticated acceptance. The anonymous probe is separate from the credential-dependent `run_smoke_tests` and `verify_analysis_parity` below. Neither new tool reads actual Worker exceptions or metrics.
 
 ### One-time owner configuration (after R2 and approved deployment)
 1. Create a dedicated [Cloudflare account API token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/) using **Individual Workers Metadata Read-Only** for **open-sports-intelligence** only. Use a short expiry (e.g. 90 days). Cloudflare documents this permission for listing deployments: https://developers.cloudflare.com/api/workers/deployments/methods/list/ . No content, write, secrets, global API key or account-wide administrative permission needed. If exact role is unavailable, verify equivalent read-only scoped permission; do not silently grant broad access.
@@ -62,3 +63,29 @@ The existing owner-authenticated DevOps MCP now provides a separate candidate pa
 4. If token is missing/disabled, the new deployment tool fails closed and existing DevOps reads remain usable. HTTP 401/403 is returned without raw upstream error bodies; correct token scope/configuration rather than broadening permissions indiscriminately.
 
 Implementation is read-only, fixed-host/fixed-Worker, bounded to 256 KiB and 12 seconds per API request, no redirects, retries or arbitrary caller URLs. CI tests use dummy credentials and mock responses; actual Cloudflare access requires configured secret and owner acceptance. Future separate PR: scoped Workers observability counts/errors, sanitized exception diagnostics, and trustworthy release identity. No Cloudflare token has been provisioned or deployment changed by this PR.
+
+
+## Production analysis parity and smoke authentication (#117)
+
+Root cause: the previous DevOps scoreboard probe posted directly to the canonical Sports Radar /mcp with no Authorization header. That resource now requires an independently issued OAuth sports:read grant. HTTP 401 is therefore expected for this anonymous request (the installed ChatGPT Sports Radar connection uses its own valid grant); rebuilding/reconnecting DevOps or changing Cloudflare deployment metadata does not fix that missing grant.
+
+The DevOps-only candidate supports an independently and legitimately issued Sports Radar OAuth access token in the private Worker encrypted secret `SPORTS_RADAR_OAUTH_ACCESS_TOKEN`. It is optional and **not provisioned by this PR**. It is sent only to the fixed HTTPS Sports Radar /mcp endpoint, never to the web REST endpoint, GitHub, Cloudflare, logs or tool output. No redirects, retries, arbitrary URLs, caller-supplied tokens, or changes to the Sports Radar OAuth boundary, access policy, rate limits, or entitlement flags. Do not use GitHub OAuth app secrets, a GitHub API PAT, Cloudflare tokens, DevOps OAuth grants, or copy/extract a ChatGPT connector's credential. The current Sports Radar authorization server only supports the exact approved ChatGPT CIMD client and redirect; it does **not** issue a dedicated DevOps client grant today. Before provisioning, approve and implement a separate first-party, least-privilege OAuth client/grant and its expiry/revocation/renewal flow in a separate reviewed change. Do not weaken auth or use a fabricated token to turn smoke green.
+
+With no independent credential, smoke still checks public health but returns BLOCKED_AUTH (if healthy), and parity returns BLOCKED_AUTH without an expensive provider call. A rejected credential is classified separately (401 unauthorized / 403 forbidden); RPC/tool failures, rate limitation, redirects, invalid/oversized responses and unavailable endpoints do not produce PASS or MATCH. Return codes and validated correlation IDs, not upstream error bodies, assist diagnosis. The public health check and anonymous challenge remain in probe_radar_runtime; only a successful authenticated scoreboard produces PASS.
+
+Once a legitimate credential is available and the owner has approved deployment, refresh private DevOps tool discovery. Example calls (strings, only include the applicable parameters):
+
+- Event standard: `{"kind":"analyze_matchup","league":"nba","eventId":"401910187"}`
+- Event Deep Dive: `{"kind":"deep_dive_matchup","league":"nba","eventId":"401910187"}`
+- Team Deep Dive: `{"kind":"deep_dive_teams","league":"nba","leftTeamId":"27","rightTeamId":"22","portalLeftId":"30","portalRightId":"25","sample":"10"}`
+
+For NBA only, supply the portal's local 1–30 IDs alongside the ESPN numeric team IDs; the example is Washington then Portland. Never equate the two ID namespaces. Other leagues supply only ESPN IDs and sample. Ordinary analysis supports the eight team sports; event and team Deep Dive support all 16 currently supported leagues. The validator checks returned identity/order before claiming parity. One MCP request then one REST request, 95-second timeout and 2 MiB per analysis response. No initialize/storage bootstrap, polling or retries. An MCP denial prevents an additional provider request.
+
+| Result | Meaning |
+|---|---|
+| MATCH | Same ordered teams, snapshot and model, and every normalized report field except top-level fetchedAt is equal. Partial history remains partial. |
+| DATA_CHANGED | Different snapshot IDs; comparisons are inconclusive, not a parity pass or proof of the exact reason upstream data changed. |
+| MISMATCH | Identity/model mismatch, or different normalized fields on the same snapshot. |
+| BLOCKED_AUTH / UNAVAILABLE | Not comparable; no fabricated result. |
+
+The result includes snapshot IDs, retrieval times, model version and fingerprint where applicable, history coverage, team sample/selected metrics, head-to-head sample, field-level equality and known differing fields. Standard analysis has no report fingerprint or model version; these are null, not invented. This validates the actual production endpoints only when the independent OAuth grant is available, not the installed ChatGPT app or all leagues. Run installed ChatGPT acceptance separately; repeat the representative cases after deployment and retain issue #117 until live comparison evidence is recorded.
