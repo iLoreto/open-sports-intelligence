@@ -252,12 +252,17 @@ test('Sports Radar private MoneyPuck gateway lists and routes only authorized re
  // Fresh fixture at current runtime date, not a production data assertion.
  await harvest(bucket,fixtureFetch([]),new Date());
  const routed:string[]=[];
+ // A synthetic identity represents the SDK-validated OAuth context; request
+ // headers are intentionally forged and must not grant access. Stub only the
+ // infrastructure bindings, not the gateway or the real internal provider RPC.
+ const allow={limit:async()=>({success:true})};
  const env={MONEYPUCK_GATEWAY_ACCESS:'enabled',
+  SPORTS_CLIENT_RATE_LIMIT:allow,SPORTS_PROVIDER_RATE_LIMIT:allow,SPORTS_HEAVY_RATE_LIMIT:allow,SPORTS_SERVICE_RATE_LIMIT:allow,
   MONEYPUCK_MCP:{callTool:async(name:string,args:Record<string,unknown>)=>{routed.push(name);return callInternalTool(bucket,name,args);}}};
  const blocked=t.mock.method(globalThis,'fetch',async()=>{throw Error('No upstream calls');});
  const invoke=async(method:string,params:Record<string,unknown>={},grant=false,e:import('../web/worker/mcp.ts').MoneyPuckGateway=env)=>{
   const request=new Request('https://radar.example/mcp',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer forged-client-token','X-Owner-Id':'6209829'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
-  return (await (await gateway(request,fetch,e,grant)).json()) as any;
+  return (await (await gateway(request,fetch,e,grant,grant?'12345':undefined)).json()) as any;
  };
  assert.ok((await invoke('tools/list')).error);
  const disabled=(await invoke('tools/list',{},true,{...env,MONEYPUCK_GATEWAY_ACCESS:'disabled'})).result.tools;
@@ -280,6 +285,11 @@ test('Sports Radar private MoneyPuck gateway lists and routes only authorized re
  assert.ok((await invoke('tools/call',args)).error);
  assert.ok((await invoke('tools/call',{...args,name:'moneypuck_not_a_tool'},true)).error);
  assert.equal((await invoke('tools/call',{...args,arguments:{team:'BOS',url:'https://example.com'}},true)).result.isError,true);
+ assert.equal(routed.length,0);
+ const throttled=await invoke('tools/call',args,true,{...env,SPORTS_PROVIDER_RATE_LIMIT:{limit:async()=>({success:false})}});
+ assert.equal(throttled.result.isError,true);
+ assert.equal(JSON.parse(throttled.result.content[0].text).code,'RATE_LIMITED');
+ assert.equal(JSON.parse(throttled.result.content[0].text).retryAfterSeconds,60);
  assert.equal(routed.length,0);
  const response=await invoke('tools/call',args,true);
  assert.equal(response.result.isError,false);
