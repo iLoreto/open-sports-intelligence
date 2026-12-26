@@ -19,17 +19,28 @@ class PayloadLimitError extends Error {}
 export async function readLimited(stream: ReadableStream<Uint8Array> | null, max: number, limitMessage = 'Payload exceeds size limit'): Promise<string> {
   if (!stream) return '';
   const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let size = 0, text = '';
+  let bytes = new Uint8Array(0);
+  let size = 0;
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      size += value.byteLength;
-      if (size > max) { await reader.cancel().catch(() => {}); throw new PayloadLimitError(limitMessage); }
-      text += decoder.decode(value, { stream: true });
+      const next = size + value.byteLength;
+      if (next > max) { await reader.cancel().catch(() => {}); throw new PayloadLimitError(limitMessage); }
+      if (next > bytes.byteLength) {
+        // Amortized growth, capped at max. Retain neither one backing buffer
+        // per chunk nor borrowed views from potentially reused stream buffers.
+        const grown = new Uint8Array(Math.min(max, Math.max(next, 8192, bytes.byteLength * 2)));
+        grown.set(bytes.subarray(0,size));
+        bytes = grown;
+      }
+      bytes.set(value,size);
+      size = next;
     }
-    return text + decoder.decode();
+    // Decode once, after the decoded-byte ceiling has been enforced. Large
+    // ESPN schedules/injury feeds otherwise pay streaming decode and string
+    // concatenation costs for every chunk, including data later discarded.
+    return size ? new TextDecoder().decode(bytes.subarray(0,size)) : '';
   } finally { reader.releaseLock(); }
 }
 

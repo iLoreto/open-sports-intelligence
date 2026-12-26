@@ -38,10 +38,19 @@ type Summary = { header?: { season?: { year?: number }; competitions?: Competiti
 type StandingEntry = { team?: Team; stats?: { name?: string; value?: number; displayValue?: string; summary?: string }[] };
 type StandingGroup = { name?: string; standings?: { entries?: StandingEntry[] }; children?: StandingGroup[] };
 type Poll = { name?: string; ranks?: { current?: number; team?: Team }[] };
-type PastGame = { id: string; date: string; teams: { id: string; name: string; score: number; homeAway: string | null }[] };
+type PastGame = { id: string; date: string; dateMs: number; teams: { id: string; name: string; score: number; homeAway: string | null }[] };
 
 async function fetchJson<T>(url: string, signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<T> {
   return await fetchEspnJson(url, fetcher, 'web-analysis', signal) as unknown as T;
+}
+// Project while the provider object is in scope, but defer a malformed-data
+// error until the original request-wide abort check has run.
+async function project<T,R>(source:Promise<T>, select:(value:T)=>R):Promise<{value:R}|{error:unknown}>{
+  try{return {value:select(await source)};}catch(error){return {error};}
+}
+function projected<T>(result:{value:T}|{error:unknown}):T{
+  if('error' in result)throw result.error;
+  return result.value;
 }
 
 // Keep upstream status separate from the API's status. In particular, ESPN
@@ -75,20 +84,33 @@ function getStanding(group: StandingGroup | null, teamId: string): { rank: numbe
   return null;
 }
 
+// Compact a single provider schedule as soon as it arrives. Never retain every
+// large raw event object until all team/season requests have completed.
 function completedGames(schedule: Game[], before: number): PastGame[] {
   const result = new Map<string, PastGame>();
   for (const event of schedule) {
     const game = event.competitions?.[0];
     const ended = event.status?.type?.completed ?? game?.status?.type?.completed;
     const date = event.date || game?.date;
-    if (!ended || !event.id || !date || !(Date.parse(date) < before)) continue;
+    if (!ended || !event.id || !date) continue;
+    const dateMs = Date.parse(date);
+    if (!(dateMs < before)) continue;
     const teams = (game?.competitors ?? []).map(({ team, score, homeAway }) => ({
       id: team?.id || '', name: team?.displayName || team?.name || '', score: espnScoreValue(score), homeAway: homeAway === 'home' || homeAway === 'away' ? homeAway : null
     }));
     if (teams.length !== 2 || teams.some(team => !team.id || !team.name || !Number.isFinite(team.score))) continue;
-    result.set(event.id, { id: event.id, date, teams });
+    result.set(event.id, { id: event.id, date, dateMs, teams });
   }
-  return [...result.values()].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  return [...result.values()];
+}
+
+// Merge in the original team/season order: last valid duplicate wins, with
+// original insertion order retained for equal timestamps. The order of
+// resolved promises must never determine the canonical snapshot.
+function mergeCompletedGames(histories: {games:PastGame[]}[]): PastGame[] {
+  const result = new Map<string,PastGame>();
+  for (const history of histories) for (const game of history.games) result.set(game.id, game);
+  return [...result.values()].sort((a,b)=>b.dateMs-a.dateMs);
 }
 
 export async function getMatchupAnalysis(league: EspnDeepDiveSport, eventId: string, signal: AbortSignal, options: {deep?:boolean;fetcher?:typeof fetch} = {}) {
@@ -130,54 +152,80 @@ async function analyzeTeams(league: EspnDeepDiveSport, teams:{id:string;name:str
   const kickoff = Date.parse(competition?.date ?? '');
   const before = Math.min(Date.now(), Number.isFinite(kickoff) ? kickoff : Date.now());
   const college = league.startsWith('ncaa');
-  const [standings, poll, injuryFeed, histories] = await Promise.all([
-    fetchJson<StandingGroup>(STANDINGS + sport + '/standings', signal, options.fetcher).catch(() => null),
-    college ? fetchJson<{ rankings?: Poll[] }>(SITE + sport + '/rankings', signal, options.fetcher).catch(() => null) : null,
-    Array.isArray(options.summaryInjuries) ? { injuries: options.summaryInjuries } :
+  // Release league-wide metadata as each provider request completes. Only the
+  // selected teams' normalized values survive while schedules are in flight.
+  // Fetch failures retain the old null semantics; projection errors propagate.
+  const [standingProjection, pollProjection, injuryProjection, histories] = await Promise.all([
+    project(fetchJson<StandingGroup>(STANDINGS + sport + '/standings', signal, options.fetcher).catch(() => null),
+      group=>teams.map(team=>getStanding(group,team.id))),
+    project(college ? fetchJson<{ rankings?: Poll[] }>(SITE + sport + '/rankings', signal, options.fetcher).catch(() => null) : Promise.resolve(null),
+      poll=>{
+        const ranking=poll?.rankings?.find(p=>/AP Top 25|AVCA/i.test(p.name??'')&&p.ranks?.length)??poll?.rankings?.find(p=>p.ranks?.length);
+        return teams.map(team=>ranking?{name:ranking.name||'ESPN poll',rank:ranking.ranks?.find(row=>row.team?.id===team.id)?.current??null}:null);
+      }),
+    project(Array.isArray(options.summaryInjuries) ? Promise.resolve({ injuries: options.summaryInjuries }) :
       fetchJson<{ injuries?: InjuryGroup[] }>(SITE + sport + '/injuries?limit=1000', signal, options.fetcher).catch(() => null),
+      feed=>teams.map(team=>{
+        const group=feed?.injuries?.find(row=>(row.team?.id??row.id)===team.id);
+        return Array.isArray(group?.injuries)?group.injuries
+          .filter(injury=>injury.athlete?.displayName&&!/^(active|available)$/i.test(injury.status??''))
+          .map(injury=>({player:injury.athlete?.displayName??'',status:injury.status??null,
+            detail:injury.details?.type||injury.shortComment||null,updatedAt:injury.date??null})):null;
+      })),
     Promise.all(teams.map(async team => {
-      const results = await Promise.allSettled(seasons.map(async year => {
+      const results = await Promise.allSettled(seasons.map(async (year):Promise<{games:PastGame[]}|{normalizationError:unknown}> => {
         const payload = await fetchJson<{ events?: Game[] }>(SITE + sport + '/teams/' + team.id + '/schedule' +
           (year ? '?season=' + year : ''), signal, options.fetcher);
         if (!Array.isArray(payload.events)) throw new EspnResponseError('schema', 'ESPN schedule unavailable');
-        return payload.events;
+        // Provider fetch/schema failures remain partial-history evidence;
+        // malformed event normalization must still fail the analysis rather
+        // than silently convert an invalid row into an unavailable season.
+        try { return {games:completedGames(payload.events,before)}; }
+        catch(error) { return {normalizationError:error}; }
       }));
       return {
-        games: results.flatMap(result => result.status === 'fulfilled' ? result.value : []),
-        partial: results.some(result => result.status === 'rejected')
+        games: results.flatMap(result => {
+          return result.status==='fulfilled'&&'games' in result.value ? result.value.games : [];
+        }),
+        partial: results.some(result => result.status === 'rejected'),
+        normalizationFailure: results.find(result=>result.status==='fulfilled'&&'normalizationError' in result.value)
       };
     }))
   ]);
   signal.throwIfAborted();
-  const games = completedGames(histories.flatMap(history => history.games), before);
-  const ranking = poll?.rankings?.find(p => /AP Top 25|AVCA/i.test(p.name ?? '') && p.ranks?.length) ??
-    poll?.rankings?.find(p => p.ranks?.length);
+  for(const history of histories){
+    const failure=history.normalizationFailure;
+    if(failure?.status==='fulfilled'&&'normalizationError' in failure.value)throw failure.value.normalizationError;
+  }
+  const polls=projected(pollProjection),standings=projected(standingProjection),injuriesByTeam=projected(injuryProjection);
+  const games = mergeCompletedGames(histories);
+  // One bounded selection pass instead of allocating a filtered full history
+  // for each team and then filtering it again for head-to-head. Keep scanning
+  // until H2H is full too: older meetings can be outside either recent sample.
+  const [leftId,rightId]=teams.map(t=>t.id);
+  const recentGames:PastGame[][]=[[],[]];
+  const meetings:PastGame[]=[];
+  for(const game of games){
+    const [a,b]=game.teams;
+    const left=a.id===leftId||b.id===leftId, right=a.id===rightId||b.id===rightId;
+    if(left&&recentGames[0].length<sample)recentGames[0].push(game);
+    if(right&&recentGames[1].length<sample)recentGames[1].push(game);
+    if(left&&right&&meetings.length<sample)meetings.push(game);
+    if(recentGames.every(rows=>rows.length===sample)&&meetings.length===sample)break;
+  }
   const teamData = teams.map((team, index) => {
-    const ranked = ranking?.ranks?.find(row => row.team?.id === team.id)?.current;
-    const standing = getStanding(standings, team.id);
-    const group = injuryFeed?.injuries?.find(row => (row.team?.id ?? row.id) === team.id);
-    const injuries = Array.isArray(group?.injuries) ? group.injuries
-      .filter(injury => injury.athlete?.displayName && !/^(active|available)$/i.test(injury.status ?? ''))
-      .map(injury => ({
-        player: injury.athlete?.displayName ?? '',
-        status: injury.status ?? null,
-        detail: injury.details?.type || injury.shortComment || null,
-        updatedAt: injury.date ?? null
-      })) : null;
-    const recent = games.filter(game => game.teams.some(contender => contender.id === team.id))
-      .slice(0, sample).map(game => {
+    const recent = recentGames[index].map(game => {
         const [first, second] = game.teams;
         const [subject, opponent] = first.id === team.id ? [first, second] : [second, first];
         return { date: game.date, opponent: opponent.name, scored: subject.score, allowed: opponent.score,
           result: subject.score > opponent.score ? 'W' : subject.score < opponent.score ? 'L' : 'T',
           ...(options.deep ? {venue:subject.homeAway} : {}) };
       });
-    return { ...team, poll: ranking ? { name: ranking.name || 'ESPN poll', rank: ranked ?? null } : null,
-      standing, recent, historyPartial: histories[index].partial, injuries,
+    return { ...team, poll: polls[index],
+      standing:standings[index], recent, historyPartial: histories[index].partial, injuries:injuriesByTeam[index],
       ...(options.deep ? {venue: (competition?.competitors ?? []).find(c=>c.team?.id===team.id)?.homeAway ?? null} : {}) };
   });
-  const headToHead = games.filter(game => teams.every(team => game.teams.some(contender => contender.id === team.id)))
-    .slice(0, sample).map(game => ({
+  const headToHead = meetings.map(game => ({
       date: game.date, scores: teams.map(team => game.teams.find(contender => contender.id === team.id)!.score),
       ...(options.deep ? {venues:teams.map(team=>game.teams.find(contender=>contender.id===team.id)!.homeAway)} : {})
     }));
