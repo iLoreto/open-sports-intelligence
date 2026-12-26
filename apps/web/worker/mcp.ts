@@ -37,6 +37,7 @@ const tools = [
 // Every MCP request requires a validated OAuth sports grant. MoneyPuck also
 // requires the configured private service binding and explicit enable flag.
 export type MoneyPuckGateway = UFCStatsAutoEnv & RateLimitBindings & {
+ DEEP_DIVE_ACCESS?: string;
  MONEYPUCK_MCP?: MoneyPuckService;
  MONEYPUCK_GATEWAY_ACCESS?: string;
 };
