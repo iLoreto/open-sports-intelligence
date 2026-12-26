@@ -1,4 +1,4 @@
-import { readManifest, metadata, attribution, type ReadBucket, type Kind, type Row } from '../moneypuck-core/data.ts';
+import { readManifest, metadata, attribution, normalizeMoneyPuckTeam as normalize, type ReadBucket, type Kind, type Row } from '../moneypuck-core/data.ts';
 type Env={DATASETS:ReadBucket;PUBLIC_ACCESS?:string};
 const versions=['2025-11-25','2025-06-18','2025-03-26'];
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
@@ -31,8 +31,6 @@ async function readBody(req:Request):Promise<string>{
  const reader=req.body.getReader(),decoder=new TextDecoder();let size=0,text='';
  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>16384){await reader.cancel();throw Error('Request too large');}text+=decoder.decode(value,{stream:true});}return text+decoder.decode();}finally{reader.releaseLock();}
 }
-const aliases:Record<string,string>={LA:'LAK',SJ:'SJS',TB:'TBL',UT:'UTA',UTAH:'UTA',LV:'VGK',NJ:'NJD'};
-const normalize=(t:string)=>Object.hasOwn(aliases,t)?aliases[t]:t;
 export async function query(bucket:ReadBucket,name:string,args:Record<string,unknown>,now=Date.now()){
  const definition=tools.find(t=>t.name===name);
  if(!definition)throw Error('Unknown tool');

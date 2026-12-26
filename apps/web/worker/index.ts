@@ -116,13 +116,7 @@ async function dispatch(request: Request, env: Environment, ctx?:unknown): Promi
       if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
       const left = (url.searchParams.get('left') || '').toUpperCase();
       const right = (url.searchParams.get('right') || '').toUpperCase();
-      // NHL season identifiers use the calendar year in which the season starts.
-      const now = new Date();
-      const season = now.getUTCFullYear() - (now.getUTCMonth() < 8 ? 1 : 0);
-      if (!/^[A-Z]{2,4}$/.test(left) || !/^[A-Z]{2,4}$/.test(right) || left === right)
-        return json({ error: 'Select two different NHL team abbreviations.' }, 400);
-      try { return json(await moneyPuckComparison(left, right, season)); }
-      catch (e) { return json({ error: e instanceof Error ? e.message : 'MoneyPuck unavailable' }, 502); }
+      return moneyPuckComparison(left,right,env,traceId(request));
     }
     if (url.pathname === '/api/tennis/status') return json({ message: 'Tennis data provider not configured. Challenger and ITF coverage must be verified.', configured: false }, 503);
 
