@@ -342,7 +342,8 @@ test('Analyze returns rankings, each team’s last five games, deduplicated head
   const l = { id: '2', displayName: 'Boston Celtics' };
   const r = { id: '20', displayName: 'Philadelphia 76ers' };
   const other = { id: '3', displayName: 'Opponent' };
-  const daysAgo = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
+  const fixtureNow = Date.now();
+  const daysAgo = (days: number) => new Date(fixtureNow - days * 86400000).toISOString();
   const event = (id: string, days: number, first: typeof l, second: typeof r) => ({
     id, date: daysAgo(days), competitions: [{ status: { type: { completed: true } }, competitors: [
       { team: first, score: { value: 104 } }, { team: second, score: '100' }
