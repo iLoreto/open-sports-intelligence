@@ -56,6 +56,23 @@ All seven ESPN and ten MoneyPuck tool descriptors in the authenticated gateway a
 ## Production gateway configuration persistence
 `MONEYPUCK_GATEWAY_ACCESS` is an owner-managed Worker variable, intentionally omitted from tracked `vars`; `keep_vars: true` preserves dashboard-managed variables. Missing, disabled, or incomplete configuration still fails closed. Never replace the owner decision with a tracked enabled default. After an approved rollout, check the active Worker version's flag, OAuth secret presence (names only), OAUTH_KV and MONEYPUCK_MCP bindings, then validate both discovery documents, the unauthenticated 401 challenge, and authenticated health/ESPN/MoneyPuck calls from ChatGPT. A public /health 200 or green CI alone does not establish MCP readiness. If 503 persists, inspect active version configuration and Worker logs before changing authorization. Legacy unauthenticated DevOps smoke may correctly get 401 once configured; do not reopen MCP. Do not rotate credentials, reset KV, or reharvest provider data for this configuration fix.
 
+## Beta production diagnostics (#125, first increment)
+
+The canonical web Worker creates a random `X-Sports-Request-Id` for each API, MCP, OAuth and health request, replaces any caller-supplied value, returns it in the response, and passes it internally to the existing gateway. Asset requests are excluded. No user identity, email, GitHub login, token, OAuth state/code, URL/query, arbitrary headers, request/response contents, athlete arguments or thrown exception messages are recorded by our diagnostic events. No event changes authentication or tool entitlements.
+
+In Cloudflare **Workers & Pages → open-sports-intelligence → Observability**, filter application logs by `service = sports-radar`, then by `requestId` from a user-reported response header. Group by `event`, `route`, `provider`, `outcome` or HTTP status to isolate failures. The current beta configuration enables custom Workers Logs with 100% sampling; built-in invocation logging and traces are explicitly disabled and platform query-string redaction enabled to minimize OAuth metadata capture. Review volume, quota, retention and actual redaction behavior after deploy; this is not a new public dashboard, billing meter or user tracker.
+
+| Event | Evidence |
+| --- | --- |
+| `request` | Fixed route/category, method, provider if known, HTTP status, latency, declared request/response size if supplied, failure layer/code. Unexpected unhandled tracked-route exceptions get a generic 500 and correlation ID. |
+| `mcp_rpc` | Fixed JSON-RPC method and recognized tool name only, protocol error code or tool result outcome, exact UTF-8 tool text byte count when applicable. HTTP 200 alone does not mean MCP succeeded. |
+| `provider_result` | Known provider and fixed operation, latency, typed ESPN error code/status when available, scanner cache/age/snapshot/partial coverage, UFCStats capture/normalization, MoneyPuck RPC response size and Deep Dive model version where actually known. |
+| `oauth_failure` / `oauth_github_redirect` | Existing allowlisted stage/reason or redirect status correlated with the edge ID. |
+
+Missing sizes, metadata or unsupported classifications are null, not invented. An API 502 may be a provider or service failure; the layer is intentionally `upstream_or_service` when we cannot distinguish it. For market scans and Deep Dive, the provider event HTTP status refers to the adapter response; ESPN's typed upstream HTTP code is separately known for MCP reads. No body is consumed for telemetry. Correlation identifies a request, not a user, and does not follow separate browser redirects. Detailed instrumentation of other endpoints, dedicated Workers, alerting/metrics rollups and rate limiting (#124) remain future increments.
+
+After owner review and deployment: verify the dashboard receives the structured fields; call the public health/anonymous MCP challenge, perform an authenticated ESPN and market scan, confirm the request ID is returned and the associated events agree, and use synthetic invalid arguments to verify HTTP 200 JSON-RPC errors are diagnosed. Never use real credentials as test markers. Confirm existing beta user access and that secrets/query strings do not appear in stored logs. See [Cloudflare Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) and [Query Builder](https://developers.cloudflare.com/workers/observability/query-builder/).
+
 
 ## UFC dated card/fight lookup — #139 (candidate)
 

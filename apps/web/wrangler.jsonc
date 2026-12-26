@@ -3,6 +3,12 @@
   "name": "open-sports-intelligence",
   "main": "./worker/index.ts",
   "keep_vars": true,
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": {"enabled": true, "head_sampling_rate": 1, "invocation_logs": false},
+    "traces": {"enabled": false}
+  },
   "browser": {"binding":"UFCSTATS_BROWSER"},
   "vars": { "DEEP_DIVE_ACCESS": "free" },
   "services": [{ "binding": "MONEYPUCK_MCP", "service": "moneypuck-mcp" }],

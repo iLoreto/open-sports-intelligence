@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from './index.ts';
 import { handleMcp } from './mcp.ts';
+import { observeRequest, REQUEST_ID_HEADER } from './diagnostics.ts';
 
 const scoreboardGame = (state: 'in' | 'pre' | 'post', hoursFromNow = 2) => ({
   date: new Date(Date.now() + hoursFromNow * 3600000).toISOString(),
@@ -459,6 +460,8 @@ test('premium deep-dive endpoint fails closed without verified entitlement', asy
   assert.equal(upstream.mock.callCount(),0);
 });
 test('premium team deep dive uses ESPN schedules, charts, and ten-game samples', async t => {
+  const logs:Record<string,unknown>[]=[];
+  t.mock.method(console,'log',(entry:Record<string,unknown>)=>logs.push(entry));
   const competitors=[{team:{id:'1',displayName:'Alpha'},homeAway:'home',score:'3'},{team:{id:'2',displayName:'Beta'},homeAway:'away',score:'1'}];
   const events=Array.from({length:12},(_,i)=>({id:String(1000+i),date:new Date(Date.now()-(i+1)*86400000).toISOString(),
     status:{type:{completed:true}},competitions:[{competitors}]}));
@@ -478,6 +481,9 @@ test('premium team deep dive uses ESPN schedules, charts, and ten-game samples',
   assert.equal(data.requestedSample,10);assert.equal(data.teams[0].last5.wins,5);assert.equal(data.teams[0].last10.wins,10);
   assert.equal(data.teams[0].recentHome.sample,10);assert.equal(data.teams[1].recentAway.sample,10);
   assert.equal(data.assessment.favorite,'Alpha');assert.equal(data.assessment.probability,null);
+  const model=logs.find(l=>l.event==='provider_result'&&l.requestId===response.headers.get(REQUEST_ID_HEADER));
+  assert.equal(model?.modelVersion,data.assessment.version);
+  assert.equal(model?.snapshotAt,data.fetchedAt);
   assert.equal(data.headToHead.bothScored,10);assert.equal(data.charts.length,3);assert.equal(data.coverage,'partial');
   assert.ok(data.missing.includes('independent probability model'));
   assert.ok(calls.some(url=>url.includes('/soccer/uefa.champions/')));
@@ -486,6 +492,105 @@ test('premium team deep dive uses ESPN schedules, charts, and ten-game samples',
   assert.equal(free.status,200);
   assert.equal((await free.json() as any).teams[0].last10.sample,10);
   assert.equal((await worker.fetch(anonymous,{ASSETS:assets,DEEP_DIVE_ACCESS:'paid'})).status,503);
+});
+
+test('diagnostics assign new edge IDs, normalize routes, redact secrets, and exclude assets',async t=>{
+  const logs:Record<string,unknown>[]=[];
+  t.mock.method(console,'log',(entry:Record<string,unknown>)=>logs.push(entry));
+  const fake=crypto.randomUUID();
+  const response=await worker.fetch(new Request('https://example.test/api/private-user-secret?token=query-secret',{
+    headers:{[REQUEST_ID_HEADER]:fake,Authorization:'Bearer header-secret',Cookie:'session=cookie-secret'}
+  }),{ASSETS:assets});
+  const id=response.headers.get(REQUEST_ID_HEADER);assert.ok(id);assert.notEqual(id,fake);
+  assert.equal(response.status,404);
+  assert.equal(logs.length,1);assert.equal(logs[0].requestId,id);assert.equal(logs[0].route,'/api/unknown');
+  assert.equal(logs[0].layer,'transport');assert.equal(logs[0].status,404);
+  const next=await worker.fetch(request('/api/health'),{ASSETS:assets});
+  assert.notEqual(next.headers.get(REQUEST_ID_HEADER),id);
+  const asset=await worker.fetch(request('/index.html'),{ASSETS:assets});
+  assert.equal(asset.headers.get(REQUEST_ID_HEADER),null);assert.equal(await asset.text(),'asset');
+  assert.equal(logs.length,2);
+  assert.doesNotMatch(JSON.stringify(logs),/private-user-secret|query-secret|header-secret|cookie-secret/);
+  assert.ok(!JSON.stringify(logs).includes(fake));
+});
+
+test('observability preserves response bodies, redirects and cookies while safely reporting service faults',async t=>{
+  const logs:Record<string,unknown>[]=[];
+  t.mock.method(console,'log',(entry:Record<string,unknown>)=>logs.push(entry));
+  const response=await observeRequest(new Request('https://example.test/authorize?state=private-state'),async req=>{
+    assert.ok(req.headers.get(REQUEST_ID_HEADER));
+    const headers=new Headers({Location:'https://github.com/login/oauth/authorize?state=private-state'});
+    headers.append('Set-Cookie','first=private-cookie; Secure');headers.append('Set-Cookie','second=private-cookie; Secure');
+    return new Response(null,{status:303,headers});
+  });
+  assert.equal(response.status,303);assert.equal(response.headers.get('Location'),'https://github.com/login/oauth/authorize?state=private-state');
+  assert.equal(response.headers.getSetCookie().length,2);
+  const error=await observeRequest(request('/api/health'),async()=>{throw Error('private-stack-and-key');});
+  assert.equal(error.status,500);assert.equal((await error.json() as any).error,'Sports Radar temporarily unavailable');
+  const fault=logs.find(l=>l.requestId===error.headers.get(REQUEST_ID_HEADER));
+  assert.equal(fault?.code,'unhandled_exception');assert.equal(fault?.layer,'service');
+  assert.doesNotMatch(JSON.stringify(logs),/private-state|private-cookie|private-stack-and-key|github.com/);
+});
+
+test('MCP request correlation distinguishes HTTP 200 RPC failure, provider failure and authenticated success',async t=>{
+  const logs:Record<string,unknown>[]=[];
+  t.mock.method(console,'log',(entry:Record<string,unknown>)=>logs.push(entry));
+  const call=(name:string,providerStatus:number)=>observeRequest(new Request('https://example.test/mcp',{
+    method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer secret-auth-token'},
+    body:JSON.stringify({jsonrpc:'2.0',id:'private-rpc-id',method:'tools/call',params:{name,arguments:{league:'nba',date:'20261225'}}})
+  }),req=>handleMcp(req,async()=>providerStatus===200?Response.json({events:[]}):new Response('private-provider-response',{status:providerStatus}),{},true));
+  const invalid=await call('unknown-private-tool',200);assert.equal(invalid.status,200);
+  assert.ok((await invalid.json() as any).error);
+  const fail=await call('get_scoreboard',503);assert.equal(fail.status,200);
+  assert.equal((await fail.json() as any).result.isError,true);
+  const success=await call('get_scoreboard',200);assert.equal(success.status,200);
+  assert.equal((await success.json() as any).result.isError,false);
+  const events=(r:Response)=>logs.filter(l=>l.requestId===r.headers.get(REQUEST_ID_HEADER));
+  assert.equal(events(invalid).find(l=>l.event==='mcp_rpc')?.rpcCode,-32602);
+  assert.equal(events(fail).find(l=>l.event==='mcp_rpc')?.outcome,'tool_error');
+  const provider=events(fail).find(l=>l.event==='provider_result');
+  assert.equal(provider?.outcome,'provider_error');assert.equal(provider?.provider,'espn');
+  assert.equal(provider?.errorCode,'http');assert.equal(provider?.httpStatus,503);
+  assert.equal(events(success).find(l=>l.event==='provider_result')?.outcome,'ok');
+  assert.equal(events(success).find(l=>l.event==='mcp_rpc')?.outcome,'ok');
+  assert.ok(Number(events(success).find(l=>l.event==='mcp_rpc')?.toolPayloadBytes)>0);
+  assert.doesNotMatch(JSON.stringify(logs),/private-rpc-id|secret-auth-token|unknown-private-tool|private-provider-response/);
+});
+
+test('OAuth failure stages correlate with the edge request without capturing state, codes or credentials',async t=>{
+  const logs:Record<string,unknown>[]=[];
+  t.mock.method(console,'log',(entry:Record<string,unknown>)=>logs.push(entry));
+  t.mock.method(console,'warn',(entry:Record<string,unknown>)=>logs.push(entry));
+  const {authHandler,ORIGIN}=await import('./sports-oauth-flow.mjs');
+  const env={MONEYPUCK_GATEWAY_ACCESS:'enabled',SPORTS_GITHUB_CLIENT_ID:'private-client',SPORTS_GITHUB_CLIENT_SECRET:'private-secret',
+    OAUTH_KV:{},MONEYPUCK_MCP:{},OAUTH_PROVIDER:{finishUpstream:async()=>{throw Error('private-state-error');}}};
+  const response=await observeRequest(new Request(ORIGIN+'/callback?code=private-code&state=private-state'),req=>authHandler(req,env));
+  assert.equal(response.status,400);
+  const id=response.headers.get(REQUEST_ID_HEADER);
+  assert.equal(logs.find(l=>l.event==='oauth_failure')?.requestId,id);
+  assert.equal(logs.find(l=>l.event==='oauth_failure')?.stage,'finish_upstream');
+  assert.equal(logs.find(l=>l.event==='request')?.requestId,id);
+  assert.doesNotMatch(JSON.stringify(logs),/private-client|private-secret|private-code|private-state/);
+});
+
+test('market telemetry connects scan cache and snapshot to API and MCP request IDs',async t=>{
+  const logs:Record<string,unknown>[]=[];
+  t.mock.method(console,'log',(entry:Record<string,unknown>)=>logs.push(entry));
+  t.mock.method(globalThis,'fetch',async()=>Response.json({events:[]}));
+  const api=await scan();
+  const apiBody=await api.json() as any;assert.equal(api.status,200);
+  const mcp=await observeRequest(new Request('https://example.test/mcp',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'scan_markets',arguments:{provider:'kalshi',league:'nba',min:50,max:72}}})}),
+    req=>handleMcp(req,fetch,{},true));
+  assert.equal(mcp.status,200);assert.equal((await mcp.json() as any).result.isError,false);
+  for(const response of [api,mcp]){
+    const events=logs.filter(l=>l.requestId===response.headers.get(REQUEST_ID_HEADER));
+    const provider=events.find(l=>l.event==='provider_result');
+    assert.equal(provider?.operation,'market_scan');assert.equal(provider?.provider,'kalshi');
+    assert.equal(provider?.outcome,'ok');assert.equal(provider?.cache,'unavailable');
+    assert.equal(typeof provider?.snapshotAt,'string');assert.ok(events.some(l=>l.event==='request'));
+  }
+  assert.equal(logs.find(l=>l.requestId===api.headers.get(REQUEST_ID_HEADER)&&l.event==='provider_result')?.snapshotAt,apiBody.scannedAt);
 });
 
 test('free Research Deep Dive resolves NBA app IDs to real ESPN teams without an event',async t=>{

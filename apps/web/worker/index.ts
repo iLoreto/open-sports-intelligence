@@ -6,6 +6,7 @@ import { getNationsScoreboard } from './nations-scoreboard.ts';
 import { moneyPuckComparison } from './moneypuck.ts';
 import type { ScanDatabase } from './scan-cache.ts';
 import { scanMarketQuotes } from './market-scan.ts';
+import { observeRequest, traceId } from './diagnostics.ts';
 interface Environment extends MoneyPuckGateway { ASSETS: { fetch(request: Request): Promise<Response> }; DB?: ScanDatabase; DEEP_DIVE_ACCESS?: string; DEEP_DIVE_ENTITLEMENTS?: { fetch(request: Request): Promise<Response> } }
 type Team = { id: number; full_name: string };
 type Game = { id: number; date: string; status: string; home_team: Team; visitor_team: Team; home_team_score: number; visitor_team_score: number };
@@ -92,6 +93,10 @@ function summarize(games: Game[], id: number, sample: number) {
 }
 export default {
   async fetch(request: Request, env: Environment, ctx?:unknown): Promise<Response> {
+    return observeRequest(request, request => dispatch(request,env,ctx));
+  }
+};
+async function dispatch(request: Request, env: Environment, ctx?:unknown): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/health') return request.method==='GET'?json({status:'ok'}):json({error:'Method not allowed'},405);
     if (url.pathname.startsWith('/mcp/')) return json({error:'Not found'},404);
@@ -132,7 +137,7 @@ export default {
 
     if (url.pathname === '/api/markets/scan') {
       if (request.method !== 'POST') return json({ error: 'Use the Scan button to initiate a POST request.' }, 405);
-      return scanMarketQuotes(url.searchParams, request.signal, env.DB);
+      return scanMarketQuotes(url.searchParams, request.signal, env.DB, fetch, traceId(request));
     }
     const leagueCompare = new RegExp('^/api/leagues/(nfl|nhl|mlb|wnba|ncaaf|ncaam|ncaav)/compare$').exec(url.pathname);
     if (leagueCompare) {
@@ -248,5 +253,4 @@ export default {
     }
     if (url.pathname.startsWith('/api/')) return json({ error: 'Not found' }, 404);
     return env.ASSETS.fetch(request);
-  }
-};
+}

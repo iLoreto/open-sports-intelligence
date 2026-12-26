@@ -1,4 +1,5 @@
 import { handleMcp } from './mcp.ts';
+import { traceId } from './diagnostics.ts';
 // Adapted from the deployed DevOps owner consent/PKCE flow. No repository permissions.
 
 // Fixed deployment/client. Never trust Host or callback query parameters for redirects.
@@ -98,7 +99,7 @@ export async function authHandler(req,e,fetcher=fetch,errorRedirect){
    const upstream=await oauth.beginUpstream(approved.request,{data:{verifier},headers:approved.headers});
    stage='github_redirect';
    const result=redirect(await githubAuthorizeUrl(upstream.state,verifier,e),upstream.headers,303);
-   console.log(JSON.stringify({service:'sports-radar',event:'oauth_github_redirect',status:303}));
+   console.log({service:'sports-radar',event:'oauth_github_redirect',requestId:traceId(req),status:303});
    return result;
   }
   if(url.pathname==='/callback'&&req.method==='GET'){
@@ -121,11 +122,11 @@ export async function authHandler(req,e,fetcher=fetch,errorRedirect){
  }catch(error){
   // Only fixed, allowlisted provider diagnostics; never log messages, URLs, headers, cookies, tokens or codes.
   if(error instanceof GitHubIdentityError){
-   console.warn(JSON.stringify({service:'sports-radar',event:'oauth_failure',stage:error.stage,reason:error.reason}));
+   console.warn({service:'sports-radar',event:'oauth_failure',requestId:traceId(req),stage:error.stage,reason:error.reason});
    return response('Authorization could not be completed ('+error.stage+': '+error.reason+'). Restart the connection from ChatGPT.',400);
   }
   const kind=error?.name==='AuthorizationError'?'authorization_rejected':error?.name==='TypeError'?'runtime_type_error':'other_failure';
-  console.warn(JSON.stringify({service:'sports-radar',event:'oauth_failure',stage,kind}));
+  console.warn({service:'sports-radar',event:'oauth_failure',requestId:traceId(req),stage,kind});
   return response('Authorization could not be completed ('+stage+'). Restart the connection from ChatGPT.',400);
  }
 }
