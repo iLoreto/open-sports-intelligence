@@ -1,10 +1,34 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readEspn, fetchEspnJson, EspnResponseError} from '../../sports-mcp-core/espn-service.ts';
+import {readEspn, fetchEspnJson, EspnResponseError, readLimited} from '../../sports-mcp-core/espn-service.ts';
 import {createMcp,espn,tool} from '../../sports-mcp-core/transport.ts';
 
 const args={league:'nba',date:'20261218'};
 const url='https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261218&limit=100';
+test('bounded provider stream decodes once, preserves split UTF-8 and cancels oversized bodies',async t=>{
+ const value=JSON.stringify({events:[{name:'Montréal 🏒'}],padding:'x'.repeat(1024*1024)});
+ const bytes=new TextEncoder().encode('\uFEFF'+value);
+ const decoder=TextDecoder.prototype.decode;let decodes=0;
+ t.mock.method(TextDecoder.prototype,'decode',function(this:TextDecoder,...args:Parameters<TextDecoder['decode']>){decodes++;return decoder.apply(this,args);});
+ const stream=new ReadableStream<Uint8Array>({start(c){
+  // Split the BOM and multibyte team text across individual chunks, then use
+  // many realistic provider stream chunks for the megabyte-scale remainder.
+  for(let i=0;i<64;i++)c.enqueue(bytes.subarray(i,i+1));
+  for(let i=64;i<bytes.length;i+=4096)c.enqueue(bytes.subarray(i,i+4096));c.close();
+ }});
+ assert.equal(await readLimited(stream,bytes.byteLength),value);assert.equal(decodes,1);
+ let cancelled=false;
+ const oversized=new ReadableStream<Uint8Array>({pull(c){c.enqueue(new Uint8Array(10));},cancel(){cancelled=true;}});
+ await assert.rejects(readLimited(oversized,9),/Payload exceeds size limit/);assert.equal(cancelled,true);assert.equal(decodes,1,'never decode rejected oversized bodies');
+});
+test('bounded reader copies borrowed stream chunks and handles many small chunks',async()=>{
+ const borrowed=new Uint8Array(1);let i=0;
+ const stream=new ReadableStream<Uint8Array>({pull(c){
+  if(i===20000){c.close();return;}
+  borrowed[0]=97+(i++%3);c.enqueue(borrowed);
+ }},{highWaterMark:0});
+ assert.equal(await readLimited(stream,20000),'abc'.repeat(6666)+'ab');
+});
 const cases=[
   ['http',async()=>new Response('private upstream body',{status:403}),403],
   ['http',async()=>new Response('rate limited',{status:429}),429],
