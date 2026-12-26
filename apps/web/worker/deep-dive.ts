@@ -12,8 +12,8 @@ export async function getDeepDive(league:EspnDeepDiveSport,eventId:string,signal
  const base=await getMatchupAnalysis(league,eventId,signal,{deep:true,fetcher});
  return buildReport(league,base,eventId,10);
 }
-export async function getTeamDeepDive(league:EspnDeepDiveSport,left:string,right:string,sample:number,signal:AbortSignal){
- const base=await getTeamComparisonAnalysis(league,left,right,sample,signal);
+export async function getTeamDeepDive(league:EspnDeepDiveSport,left:string,right:string,sample:number,signal:AbortSignal,fetcher:typeof fetch=fetch){
+ const base=await getTeamComparisonAnalysis(league,left,right,sample,signal,fetcher);
  if(base.teams.some(t=>!t.recent.length))throw Error('No verified completed games for one or both teams');
  return buildReport(league,base,null,sample);
 }
