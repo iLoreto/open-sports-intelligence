@@ -1,15 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {ORIGIN,RESOURCE,owner,allowedClient,githubAuthorizeUrl,authHandler,apiHandler,createGateway,upstreamIdentity} from './sports-oauth-flow.mjs';
+import {ORIGIN,RESOURCE,allowedClient,githubAuthorizeUrl,authHandler,apiHandler,createGateway,upstreamIdentity} from './sports-oauth-flow.mjs';
 const worker=createGateway({fetch(){throw Error('Disabled gateway must never contact OAuth runtime')}});
 const client={clientId:'https://chatgpt.com/oauth/client.json',redirectUri:'https://chatgpt.com/connector_platform_oauth_redirect',scope:['sports:read']};
 const validAuth={scope:['sports:read'],userId:'6209829',clientId:client.clientId,audience:RESOURCE};
 const e={MONEYPUCK_GATEWAY_ACCESS:'enabled',SPORTS_GITHUB_CLIENT_ID:'test-id',SPORTS_GITHUB_CLIENT_SECRET:'test-secret',MONEYPUCK_MCP:{callTool:async()=>JSON.stringify({content:[{type:'text',text:'{"stale":true}'}],isError:false})},OAUTH_KV:{}};
-test('immutable owner identity and exact client/redirect',()=>{
- assert.equal(owner({id:6209829,login:'iLoreto'}),true);
- assert.equal(owner({id:99,login:'iLoreto'}),false);
- assert.equal(owner({id:6209829,login:'other'}),false);
+test('exact ChatGPT client and redirect remain required',()=>{
  assert.equal(allowedClient(client),true);
  assert.equal(allowedClient({...client,redirectUri:'https://evil.example/'}),false);
  assert.equal(allowedClient({...client,clientId:'https://evil.example/client.json'}),false);
@@ -18,6 +15,7 @@ test('deployment preserves operator-managed gateway flag instead of declaring a 
  const config=JSON.parse(readFileSync(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
  assert.equal(config.keep_vars,true);
  assert.equal(Object.hasOwn(config.vars??{},'MONEYPUCK_GATEWAY_ACCESS'),false);
+ assert.equal(Object.hasOwn(config.vars??{},'SPORTS_FREE_ACCESS'),false);
 });
 test('disabled or incomplete service is closed even for OAuth discovery',async()=>{
  for(const env of [{}, {...e,MONEYPUCK_GATEWAY_ACCESS:undefined}, {...e,MONEYPUCK_GATEWAY_ACCESS:'disabled'}, {...e,SPORTS_GITHUB_CLIENT_ID:undefined}, {...e,SPORTS_GITHUB_CLIENT_SECRET:undefined}, {...e,MONEYPUCK_MCP:undefined}, {...e,OAUTH_KV:undefined}]){
@@ -39,7 +37,7 @@ test('upstream PKCE challenge never sends GitHub secret or verifier',async()=>{
 test('consent screen escapes client metadata and rejects untrusted client',async()=>{
  const mock={parseAuthRequest:async()=>client,describeConsent:async()=>({clientName:'<script>alert(1)</script>',clientDomain:'chatgpt.com',redirectHost:'chatgpt.com'}),beginConsent:async()=>({handle:'test-handle',headers:new Headers({'X-Frame-Options':'DENY'})})};
  const r=await authHandler(new Request(ORIGIN+'/authorize'),{...e,OAUTH_PROVIDER:mock});
- assert.equal(r.status,200);assert.match(await r.text(),/&#60;script&#62;/);
+ assert.equal(r.status,200);const consent=await r.text();assert.match(consent,/&#60;script&#62;/);assert.match(consent,/same Sports Radar tools as every authenticated user/);assert.doesNotMatch(consent,/Only the repository owner/);
  assert.equal((await authHandler(new Request(ORIGIN+'/authorize'),{...e,OAUTH_PROVIDER:{...mock,parseAuthRequest:async()=>({...client,redirectUri:'https://evil.example/'})}})).status,403);
 });
 test('missing or wrong owner grant never reaches MoneyPuck service',async()=>{
@@ -147,7 +145,7 @@ test('failed or replayed consent reports stage without exposing secrets',async()
 
 function callbackFixture(){
  let grants=0;
- const oauth={finishUpstream:async()=>({request:client,data:{verifier:'a'.repeat(64)},headers:new Headers()}),completeAuthorization:async(opts)=>{grants++;assert.equal(opts.userId,'6209829');assert.deepEqual(opts.props,{ownerId:6209829});assert.deepEqual(opts.scope,['sports:read']);return {redirectTo:'https://chatgpt.com/connector_platform_oauth_redirect?code=downstream-test'};}};
+ const oauth={finishUpstream:async()=>({request:client,data:{verifier:'a'.repeat(64)},headers:new Headers()}),completeAuthorization:async(opts)=>{grants++;assert.equal(opts.userId,'6209829');assert.deepEqual(opts.props,{githubUserId:'6209829'});assert.deepEqual(opts.scope,['sports:read']);return {redirectTo:'https://chatgpt.com/connector_platform_oauth_redirect?code=downstream-test'};}};
  return {env:{...e,OAUTH_PROVIDER:oauth},grants:()=>grants,request:()=>new Request(ORIGIN+'/callback?code=upstream-test&state=upstream-state')};
 }
 test('GitHub identity exchange succeeds with explicit form encoding and trimmed credentials',async()=>{
@@ -180,13 +178,12 @@ test('GitHub HTTP 200 OAuth error is distinguished and never grants access',asyn
   assert.doesNotMatch(body,/secret-should-not-leak|sensitive payload|test-secret/);assert.equal(calls,1);assert.equal(fixture.grants(),0);
  }
 });
-test('GitHub profile HTTP failure and wrong owner do not issue grants',async()=>{
- for(const profile of [Response.json({message:'sensitive upstream data'},{status:401}),Response.json({id:1234,login:'other'})]){
+test('GitHub profile HTTP failure or malformed identity never issues grants',async()=>{
+ for(const profile of [Response.json({message:'sensitive upstream data'},{status:401}),Response.json({id:-1,login:'other'}),Response.json({id:0,login:'other'}),Response.json({id:'1234',login:'other'}),Response.json({id:1234,login:' '}),Response.json({id:1234})]){
   const fixture=callbackFixture();let calls=0;
-  const r=await authHandler(fixture.request(),fixture.env,async()=>++calls===1?Response.json({access_token:'test-token'}):profile,()=> 'https://chatgpt.com/connector_platform_oauth_redirect?error=access_denied');
-  assert.equal(fixture.grants(),0);assert.equal(calls,2);
-  if(profile.status===401){assert.equal(r.status,400);const body=await r.text();assert.match(body,/github_profile: http_401/);assert.doesNotMatch(body,/sensitive upstream data/);}
-  else{assert.equal(r.status,302);assert.equal(new URL(r.headers.get('Location')).searchParams.get('error'),'access_denied');}
+  const r=await authHandler(fixture.request(),fixture.env,async()=>++calls===1?Response.json({access_token:'test-token'}):profile);
+  assert.equal(fixture.grants(),0);assert.equal(calls,2);assert.equal(r.status,400);
+  const body=await r.text();assert.match(body,/github_profile: (http_401|invalid_identity)/);assert.doesNotMatch(body,/sensitive upstream data/);
  }
 });
 test('token exchange network failure and malformed JSON fail closed',async()=>{
@@ -214,4 +211,58 @@ test('safe fetch exception diagnostics distinguish runtime errors and timeouts',
  for(const [error,reason] of [[new TypeError('private detail'),'fetch_type_error'],[new DOMException('private detail','TimeoutError'),'request_timeout']]){
   await assert.rejects(upstreamIdentity('dummy-code','dummy-verifier',e,async()=>{throw error;}),err=>err.reason===reason&&!err.message.includes('private detail'));
  }
+});
+
+const rpc=(method,params={})=>new Request(RESOURCE,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer test-only','X-Owner-Id':'6209829'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+test('all valid GitHub identities get equal full Sports Radar grants without flags or owner checks',async t=>{
+ const grants=[];
+ const oauth={
+  finishUpstream:async()=>({request:client,data:{verifier:'a'.repeat(64)},headers:new Headers()}),
+  completeAuthorization:async opts=>{grants.push(opts);return {redirectTo:'https://chatgpt.com/connector_platform_oauth_redirect?code=fixture'};}
+ };
+ let moneyPuckCalls=0;const env={...e,OAUTH_PROVIDER:oauth,MONEYPUCK_MCP:{callTool:async(name,args)=>{moneyPuckCalls++;assert.equal(name,'get_dataset_status');assert.deepEqual(args,{});return JSON.stringify({content:[{type:'text',text:'{"stale":true}'}],isError:false});}}};
+ const ownerList=(await (await apiHandler(rpc('tools/list'),env,{props:{ownerId:6209829},auth:validAuth})).json()).result.tools;
+ assert.equal(ownerList.length,22);
+ assert.ok(['scan_markets','get_ufcstats_fighter','get_ufcstats_snapshot','moneypuck_get_dataset_status','get_scoreboard'].every(name=>ownerList.some(tool=>tool.name===name)));
+ const upstream=t.mock.method(globalThis,'fetch',async url=>{assert.equal(new URL(String(url)).hostname,'site.api.espn.com');return Response.json({events:[]});});
+ for(const profile of [{id:12345,login:'regular-user'},{id:54321,login:'another-account'},{id:6209829,login:'renamed-owner'}]){
+  let calls=0;
+  const r=await authHandler(new Request(ORIGIN+'/callback?code=test&state=bound'),env,
+   async()=>++calls===1?Response.json({access_token:'secret-token-fixture'}):Response.json(profile));
+  assert.equal(r.status,302);assert.equal(calls,2);
+  const grant=grants.at(-1),userId=String(profile.id);
+  assert.equal(grant.userId,userId);assert.deepEqual(grant.props,{githubUserId:userId});
+  assert.deepEqual(grant.scope,['sports:read']);assert.deepEqual(grant.metadata,{});
+  assert.doesNotMatch(JSON.stringify(grant),/secret-token-fixture|regular-user|another-account|renamed-owner/);
+  const ctx={props:grant.props,auth:{...validAuth,userId,scope:grant.scope}};
+  const init=await apiHandler(rpc('initialize',{protocolVersion:'2025-11-25'}),env,ctx);
+  assert.equal(init.status,200);
+  const list=await apiHandler(rpc('tools/list'),env,ctx);
+  assert.equal(list.status,200);assert.deepEqual((await list.json()).result.tools,ownerList);
+  const score=await apiHandler(rpc('tools/call',{name:'get_scoreboard',arguments:{league:'nba',date:'20261225'}}),env,ctx);
+  assert.equal(score.status,200);assert.equal((await score.json()).result.isError,false);
+  const puck=await apiHandler(rpc('tools/call',{name:'moneypuck_get_dataset_status',arguments:{}}),env,ctx);
+  assert.equal(puck.status,200);assert.equal((await puck.json()).result.isError,false);
+  const unknown=await apiHandler(rpc('tools/call',{name:'devops_update_repository',arguments:{}}),env,ctx);
+  assert.ok((await unknown.json()).error);
+ }
+ assert.equal(grants.length,3);assert.equal(moneyPuckCalls,3);assert.equal(upstream.mock.callCount(),3);
+});
+test('non-owner grants fail closed for mismatched identity, wrong scope/client/audience or missing configuration',async()=>{
+ const auth={...validAuth,userId:'12345'},ctx={props:{githubUserId:'12345'},auth};
+ for(const bad of [
+  {},{...ctx,props:{}},{...ctx,props:{githubUserId:'54321'}},
+  {...ctx,props:{ownerId:6209829}},{...ctx,props:{githubUserId:'12345',ownerId:6209829}},
+  {...ctx,auth:{...auth,userId:'6209829'}},{...ctx,auth:{...auth,userId:'012345'}},
+  {props:{githubUserId:'0'},auth:{...auth,userId:'0'}},
+  {props:{githubUserId:'9007199254740992'},auth:{...auth,userId:'9007199254740992'}},
+  {props:{githubUserId:12345},auth:{...auth,userId:12345}},
+  {...ctx,auth:{...auth,scope:['sports:read','devops:write']}},
+  {...ctx,auth:{...auth,scope:[]}},
+  {...ctx,auth:{...auth,clientId:'https://evil.example/client.json'}},
+  {...ctx,auth:{...auth,audience:ORIGIN+'/mcp/owner'}}
+ ])assert.equal((await apiHandler(rpc('tools/list'),e,bad)).status,403);
+ assert.equal((await apiHandler(rpc('tools/list'),{...e,MONEYPUCK_GATEWAY_ACCESS:'disabled'},ctx)).status,503);
+ const {handleMcp}=await import('./mcp.ts');
+ assert.equal((await handleMcp(rpc('tools/list'),fetch,e)).status,401);
 });

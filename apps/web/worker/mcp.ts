@@ -26,7 +26,7 @@ const tools = [
   tool('scan_markets', 'Manually scan read-only market quotes for the same supported leagues and 12-hour/live horizon as the web scanner, including regulation-time EPL, La Liga, Serie A and Champions League winner/draw contracts. Kalshi supported; Novig NBA full-game winner quotes only (other leagues unavailable). Novig asks exclude fees and are derived from opposing bids. Prices are provider quotes, not independent probabilities. Returns source, scan time, cache age and partial coverage.', { provider: { type: 'string', enum: ['kalshi', 'novig'] }, league: { type: 'string', enum: [...scanLeagues] }, min: { type: 'integer', minimum: 1, maximum: 99 }, max: { type: 'integer', minimum: 1, maximum: 99 } }, ['provider', 'league', 'min', 'max']),
   tool('get_health', 'Describe the MCP service and supported leagues. Does not probe upstream availability.', {}, [])
 ];
-// Every MCP request requires a validated OAuth owner grant. MoneyPuck also
+// Every MCP request requires a validated OAuth sports grant. MoneyPuck also
 // requires the configured private service binding and explicit enable flag.
 export type MoneyPuckGateway = UFCStatsAutoEnv & {
  MONEYPUCK_MCP?: {callTool(name:string,args:Record<string,unknown>):Promise<string>};
@@ -34,8 +34,8 @@ export type MoneyPuckGateway = UFCStatsAutoEnv & {
 };
 const privateTools=moneyPuckTools.map(t=>({...t,name:'moneypuck_'+t.name,
  description:t.description+' Source: MoneyPuck.com; cached season data only, not live.'}));
-function authorized(env:MoneyPuckGateway,ownerAuthorized:boolean):boolean{
- return ownerAuthorized===true&&env.MONEYPUCK_GATEWAY_ACCESS==='enabled'&&!!env.MONEYPUCK_MCP;
+function authorized(env:MoneyPuckGateway,sportsAuthorized:boolean):boolean{
+ return sportsAuthorized===true&&env.MONEYPUCK_GATEWAY_ACCESS==='enabled'&&!!env.MONEYPUCK_MCP;
 }
 async function callMoneyPuck(name:string,args:Record<string,unknown>,env:MoneyPuckGateway){
  const definition=privateTools.find(t=>t.name===name);
@@ -97,8 +97,8 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
   return result(response.value, !response.ok);
 }
 
-export async function handleMcp(request: Request, fetcher: typeof fetch = fetch, env:MoneyPuckGateway={},ownerAuthorized=false): Promise<Response> {
-  if(ownerAuthorized!==true)return rpcError(null,-32600,'Authentication required',401);
+export async function handleMcp(request: Request, fetcher: typeof fetch = fetch, env:MoneyPuckGateway={},sportsAuthorized=false): Promise<Response> {
+  if(sportsAuthorized!==true)return rpcError(null,-32600,'Authentication required',401);
   const origin = request.headers.get('Origin');
   if (origin !== null && origin !== new URL(request.url).origin) return rpcError(null, -32600, 'Forbidden origin', 403);
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...headers, Allow: 'POST' } });
@@ -123,11 +123,11 @@ export async function handleMcp(request: Request, fetcher: typeof fetch = fetch,
     await initializeUfcStatsSchema(env);
     return rpcResult(requestId, { protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
       capabilities: { tools: {} }, serverInfo: { name: 'open-sports-intelligence', version: '0.1.0' },
-      instructions: authorized(env,ownerAuthorized)?'Read-only ESPN, cached MoneyPuck and manual market quote research. Credit MoneyPuck.com, report snapshot time and stale status. Historical lines are not confirmed lineups. Never infer missing live stats.':'Read-only ESPN sports research and manual market quotes. Report source and retrieval time; never infer missing scores or complete coverage.' });
+      instructions: authorized(env,sportsAuthorized)?'Read-only ESPN, cached MoneyPuck and manual market quote research. Credit MoneyPuck.com, report snapshot time and stale status. Historical lines are not confirmed lineups. Never infer missing live stats.':'Read-only ESPN sports research and manual market quotes. Report source and retrieval time; never infer missing scores or complete coverage.' });
   }
   if (method === 'ping') return rpcResult(requestId, {});
   if (method === 'tools/list') {
-    const listed = authorized(env,ownerAuthorized)?[...tools,...privateTools]:tools;
+    const listed = authorized(env,sportsAuthorized)?[...tools,...privateTools]:tools;
     // OpenAI tool-level auth declaration matches the mandatory OAuth transport.
     // No anonymous scheme; no change to authorization or provider dispatch.
     return rpcResult(requestId, { tools: listed.map(definition=>({
@@ -136,7 +136,7 @@ export async function handleMcp(request: Request, fetcher: typeof fetch = fetch,
   }
   if (method === 'tools/call') {
     if(typeof params.name==='string'&&privateTools.some(t=>t.name===params.name)){
-      if(!authorized(env,ownerAuthorized))return rpcError(requestId,-32601,'Unknown tool or invalid arguments');
+      if(!authorized(env,sportsAuthorized))return rpcError(requestId,-32601,'Unknown tool or invalid arguments');
       if(params.arguments!==undefined&&!isObject(params.arguments))return rpcError(requestId,-32602,'Invalid arguments');
       return rpcResult(requestId,await callMoneyPuck(params.name,(params.arguments??{}) as Record<string,unknown>,env));
     }
