@@ -64,7 +64,9 @@ test('missing or wrong owner grant never reaches MoneyPuck service',async()=>{
  // Missing private binding may limit the internal listing, but never expose a no-auth scheme.
  const {handleMcp}=await import('./mcp.ts');
  const subset=await handleMcp(req(),fetch,{},true,'6209829');
- const seven=(await subset.json()).result.tools;assert.equal(seven.length,12);
+ const seven=(await subset.json()).result.tools;assert.equal(seven.length,13);
+ assert.ok(seven.some(tool=>tool.name==='analyze_matchup'));
+ assert.ok(seven.every(tool=>!tool.name.startsWith('moneypuck_')));
  for(const tool of seven)assert.deepEqual(tool._meta.securitySchemes,[{type:'oauth2',scopes:['sports:read']}]);
 });
 test('callback refuses mismatched client and unbound state without contacting GitHub',async()=>{
