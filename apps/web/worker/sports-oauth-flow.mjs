@@ -1,26 +1,20 @@
 import { handleMcp } from './mcp.ts';
 // Adapted from the deployed DevOps owner consent/PKCE flow. No repository permissions.
 
-// Fixed deployment/client and privileged identity. Never trust Host or callback query parameters for redirects.
+// Fixed deployment/client. Never trust Host or callback query parameters for redirects.
 export const ORIGIN='https://open-sports-intelligence.iloreto97.workers.dev';
 export const RESOURCE=ORIGIN+'/mcp';
-const OWNER_ID=6209829;
-const OWNER_LOGIN='iLoreto';
+// Compatibility for the previously issued owner-only OAuth grant.
+const LEGACY_OWNER_ID=6209829;
 const CLIENT_ID='https://chatgpt.com/oauth/client.json';
 const CLIENT_REDIRECT='https://chatgpt.com/connector_platform_oauth_redirect';
 const READ='sports:read';
-// Opt-in only. The owner-controlled flag is checked on every callback and
-// request, so turning it off also revokes use of previously issued free grants.
-const freeConfigured=e=>e?.SPORTS_FREE_ACCESS==='enabled'&&
- typeof e.SPORTS_FREE_USER_LIMIT?.limit==='function'&&typeof e.SPORTS_FREE_SERVICE_LIMIT?.limit==='function';
-const validGithubIdentity=u=>Number.isSafeInteger(u?.id)&&u.id>0&&typeof u.login==='string'&&u.login.trim().length>0&&u.login.length<=128;
-const validFreeId=id=>typeof id==='string'&&/^[1-9][0-9]{0,15}$/.test(id)&&Number.isSafeInteger(Number(id))&&String(Number(id))===id&&id!==String(OWNER_ID);
-
 const escapeHtml=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const response=(message,status=400,extraHeaders={})=>new Response(message,{status,headers:{...extraHeaders,'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}});
+const response=(message,status=400)=>new Response(message,{status,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}});
 export const configured=e=>!!(e?.MONEYPUCK_GATEWAY_ACCESS==='enabled'&&credential(e.SPORTS_GITHUB_CLIENT_ID)&&credential(e.SPORTS_GITHUB_CLIENT_SECRET)&&e.OAUTH_KV&&e.MONEYPUCK_MCP);
 export const isSportsOAuthPath=path=>['/mcp','/authorize','/callback','/oauth/token','/.well-known/oauth-authorization-server','/.well-known/oauth-protected-resource','/.well-known/oauth-protected-resource/mcp'].includes(path);
-export const owner=u=>u?.id===OWNER_ID&&typeof u.login==='string'&&u.login.toLowerCase()===OWNER_LOGIN.toLowerCase();
+const validGithubIdentity=u=>Number.isSafeInteger(u?.id)&&u.id>0&&typeof u.login==='string'&&u.login.trim().length>0&&u.login.length<=128;
+const validGithubId=id=>typeof id==='string'&&/^[1-9][0-9]{0,15}$/.test(id)&&Number.isSafeInteger(Number(id))&&String(Number(id))===id;
 export const allowedClient=r=>r?.clientId===CLIENT_ID&&r.redirectUri===CLIENT_REDIRECT;
 const allowedScopes=r=>Array.isArray(r?.scope)&&r.scope.every(s=>s===READ);
 const grantedScopes=()=>[READ];
@@ -87,7 +81,7 @@ export async function authHandler(req,e,fetcher=fetch,errorRedirect){
    consent.headers.set('Content-Type','text/html; charset=utf-8');
    consent.headers.set('Referrer-Policy','no-referrer');
    consent.headers.set('Content-Security-Policy',"default-src 'none'; form-action 'self' https://github.com https://chatgpt.com; frame-ancestors 'none'; base-uri 'none'");
-   return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sports Radar</title><h1>Connect Sports Radar</h1><p>Client: '+escapeHtml(details.clientName)+' ('+escapeHtml(details.clientDomain||'chatgpt.com')+')</p><p>Access is returned to '+escapeHtml(details.redirectHost)+'.</p><p>Permissions: '+escapeHtml(scopes.join(', '))+'. '+(freeConfigured(e)?'Sign in with your own GitHub account for free basic sports research. Owner-only services remain restricted.':'Only the repository owner may sign in while free access is disabled.')+' No repository or account permissions.</p><form action="/authorize" method="post"><input type="hidden" name="handle" value="'+escapeHtml(consent.handle)+'"><button name="decision" value="approve">Continue with GitHub</button> <button name="decision" value="deny">Deny</button></form>',{headers:consent.headers});
+   return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sports Radar</title><h1>Connect Sports Radar</h1><p>Client: '+escapeHtml(details.clientName)+' ('+escapeHtml(details.clientDomain||'chatgpt.com')+')</p><p>Access is returned to '+escapeHtml(details.redirectHost)+'.</p><p>Permissions: '+escapeHtml(scopes.join(', '))+'. Sign in with your own GitHub account to access the same Sports Radar tools as every authenticated user. Sports research only; no repository or account permissions.</p><form action="/authorize" method="post"><input type="hidden" name="handle" value="'+escapeHtml(consent.handle)+'"><button name="decision" value="approve">Continue with GitHub</button> <button name="decision" value="deny">Deny</button></form>',{headers:consent.headers});
   }
   if(url.pathname==='/authorize'&&req.method==='POST'){
    if(!(req.headers.get('Content-Type')||'').startsWith('application/x-www-form-urlencoded'))return response('Invalid form',415);
@@ -116,15 +110,11 @@ export async function authHandler(req,e,fetcher=fetch,errorRedirect){
    if(url.searchParams.has('error')||!code||typeof data?.verifier!=='string')return deny();
    stage='github_identity';
    const user=await upstreamIdentity(code,data.verifier,e,fetcher);
-   const privileged=owner(user);
-   if(!privileged&&(!freeConfigured(e)||!validFreeId(String(user.id))))return deny();
    stage='complete_authorization';
-   // Preserve existing owner grants exactly. Never issue owner properties to
-   // any guest; bind every free grant to its own verified numeric GitHub ID.
-   const grant=await oauth.completeAuthorization({
-    request,userId:String(user.id),metadata:{},scope:grantedScopes(request),
-    props:privileged?{ownerId:OWNER_ID}:{freeUserId:String(user.id)}
-   });
+   // Every verified GitHub account receives the same sports:read access.
+   // Bind the grant to the immutable provider ID rather than the login name.
+   const userId=String(user.id);
+   const grant=await oauth.completeAuthorization({request,userId,metadata:{},scope:grantedScopes(request),props:{githubUserId:userId}});
    return redirect(grant.redirectTo,headers);
   }
   return response('Not found',404);
@@ -145,24 +135,13 @@ export async function apiHandler(req,e,ctx){
  if(url.origin!==ORIGIN||url.pathname!=='/mcp')return response('Not found',404);
  if(ctx?.auth?.clientId!==CLIENT_ID||ctx?.auth?.audience!==RESOURCE||
     !Array.isArray(ctx?.auth?.scope)||ctx.auth.scope.length!==1||ctx.auth.scope[0]!==READ)return response('Forbidden',403);
- // Trust only the SDK-validated grant context, never caller-supplied headers.
- const props=ctx.props;
- const userId=ctx.auth.userId;
- if(props?.ownerId===OWNER_ID&&userId===String(OWNER_ID)&&!Object.hasOwn(props,'freeUserId'))
-  return handleMcp(req,fetch,e,true);
- if(!freeConfigured(e)||!validFreeId(userId)||props?.freeUserId!==userId||Object.hasOwn(props,'ownerId'))
-  return response('Forbidden',403);
- // Approximate per-location abuse controls; neither limiter grants privileges.
- // Check the user quota first so a throttled user cannot consume the service quota.
- try{
-  if((await e.SPORTS_FREE_USER_LIMIT.limit({key:'github:'+userId}))?.success!==true||
-     (await e.SPORTS_FREE_SERVICE_LIMIT.limit({key:'sports-free'}))?.success!==true)
-   return response('Free Sports Radar rate limit reached. Retry in 60 seconds.',429,{'Retry-After':'60'});
- }catch{
-  console.warn(JSON.stringify({service:'sports-radar',event:'free_rate_limit_unavailable'}));
-  return response('Free access temporarily unavailable. Retry shortly.',503,{'Retry-After':'60'});
- }
- return handleMcp(req,fetch,e,'free');
+ // Trust only the OAuth SDK's validated context, never caller-supplied IDs.
+ const userId=ctx.auth.userId,props=ctx.props;
+ const current=validGithubId(userId)&&props?.githubUserId===userId&&!Object.hasOwn(props,'ownerId');
+ const legacy=props?.ownerId===LEGACY_OWNER_ID&&userId===String(LEGACY_OWNER_ID)&&!Object.hasOwn(props,'githubUserId');
+ if(!current&&!legacy)return response('Forbidden',403);
+ // Same existing sports dispatch for every valid identity, including old owner grants.
+ return handleMcp(req,fetch,e,true);
 }
 export function createGateway(provider){return {fetch(req,e,ctx){
  const u=new URL(req.url);
@@ -171,4 +150,3 @@ export function createGateway(provider){return {fetch(req,e,ctx){
  if(!configured(e))return response('Service not configured or disabled',503);
  return provider.fetch(req,e,ctx);
 }};}
-

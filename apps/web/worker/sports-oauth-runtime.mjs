@@ -20,7 +20,7 @@ try{
  "const origin="+JSON.stringify(origin)+";",
  "export default {async fetch(req,env,ctx){",
  "const u=new URL(req.url);if(u.pathname==='/ready')return new Response('ready');",
- "return web.fetch(new Request(origin+u.pathname+u.search,req),{...env,MONEYPUCK_GATEWAY_ACCESS:'enabled',SPORTS_FREE_ACCESS:'enabled',SPORTS_FREE_USER_LIMIT:{limit(){throw Error('Anonymous request must not invoke limiter');}},SPORTS_FREE_SERVICE_LIMIT:{limit(){throw Error('Anonymous request must not invoke limiter');}},SPORTS_GITHUB_CLIENT_ID:'dummy-id',SPORTS_GITHUB_CLIENT_SECRET:'dummy-secret',MONEYPUCK_MCP:{callTool(){throw Error('Unauthorized provider invocation');}},ASSETS:{fetch(){return new Response('unexpected asset',{status:500});}}},ctx);",
+ "return web.fetch(new Request(origin+u.pathname+u.search,req),{...env,MONEYPUCK_GATEWAY_ACCESS:'enabled',SPORTS_GITHUB_CLIENT_ID:'dummy-id',SPORTS_GITHUB_CLIENT_SECRET:'dummy-secret',MONEYPUCK_MCP:{callTool(){throw Error('Unauthorized provider invocation');}},ASSETS:{fetch(){return new Response('unexpected asset',{status:500});}}},ctx);",
  "}};"
  ].join('\n'));
  worker=spawn('npx',['--no-install','wrangler','dev','--config',join(dir,'wrangler.json'),'--local','--ip','127.0.0.1','--port',String(port),'--persist-to',join(dir,'state')],{detached:true,stdio:['ignore','pipe','pipe'],env:{...process.env,WRANGLER_SEND_METRICS:'false'}});
@@ -37,6 +37,5 @@ try{
  const legacy=await rpc('tools/list',{},undefined,'/mcp/owner');assert.equal(legacy.status,404,legacy.body);
  const metadata=await fetch(base+'/.well-known/oauth-protected-resource/mcp',{signal:AbortSignal.timeout(10000)});assert.equal(metadata.status,200,await metadata.clone().text());assert.equal((await metadata.json()).resource,origin+'/mcp');
  const health=await fetch(base+'/health',{signal:AbortSignal.timeout(10000)});assert.deepEqual(await health.json(),{status:'ok'});
- console.log('workerd OAuth smoke: 8 anonymous/forged scenarios passed with free access enabled');
+ console.log('workerd OAuth smoke: 8 scenarios passed');
 }finally{if(worker?.pid){try{process.kill(-worker.pid,'SIGTERM');}catch{}await Promise.race([new Promise(resolve=>worker.once('exit',resolve)),sleep(3000)]);}await rm(dir,{recursive:true,force:true});}
-
