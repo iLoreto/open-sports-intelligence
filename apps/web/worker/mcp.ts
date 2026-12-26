@@ -6,6 +6,7 @@ import { tools as moneyPuckTools } from '../../moneypuck-mcp/index.ts';
 import { espnLeagues as leagues, readEspn, readLimited } from '../../sports-mcp-core/espn-service.ts';
 import { scanMarketQuotes, scanLeagues } from './market-scan.ts';
 import { traceId, recordRpc, recordProvider } from './diagnostics.ts';
+import { toolAction, limitAction, type RateLimitBindings } from './rate-limit.ts';
 const league = { type: 'string', enum: Object.keys(leagues), description: 'ESPN league identifier' };
 const date = { type: 'string', pattern: '^[0-9]{8}$', description: 'Schedule date YYYYMMDD (league-local date)' };
 const id = { type: 'string', pattern: '^[0-9]{1,12}$', description: 'ESPN numeric identifier' };
@@ -29,7 +30,7 @@ const tools = [
 ];
 // Every MCP request requires a validated OAuth sports grant. MoneyPuck also
 // requires the configured private service binding and explicit enable flag.
-export type MoneyPuckGateway = UFCStatsAutoEnv & {
+export type MoneyPuckGateway = UFCStatsAutoEnv & RateLimitBindings & {
  MONEYPUCK_MCP?: {callTool(name:string,args:Record<string,unknown>):Promise<string>};
  MONEYPUCK_GATEWAY_ACCESS?: string;
 };
@@ -118,7 +119,7 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
   return result(response.value, !response.ok);
 }
 
-export async function handleMcp(request: Request, fetcher: typeof fetch = fetch, env:MoneyPuckGateway={},sportsAuthorized=false): Promise<Response> {
+export async function handleMcp(request: Request, fetcher: typeof fetch = fetch, env:MoneyPuckGateway={},sportsAuthorized=false,githubUserId?:string): Promise<Response> {
   const correlationId=traceId(request);
   let rpcMethod:'initialize'|'ping'|'tools/list'|'tools/call'|'unknown'='unknown';
   let rpcTool:string|null=null;
@@ -133,7 +134,7 @@ export async function handleMcp(request: Request, fetcher: typeof fetch = fetch,
       correlationId&&body!==null?new TextEncoder().encode(body).byteLength:null);
     return rpcResultResponse(id,value);
   };
-  if(sportsAuthorized!==true)return rpcError(null,-32600,'Authentication required',401);
+  if(sportsAuthorized!==true||typeof githubUserId!=='string'||!/^[1-9][0-9]{0,15}$/.test(githubUserId) || !Number.isSafeInteger(Number(githubUserId)))return rpcError(null,-32600,'Authentication required',401);
   const origin = request.headers.get('Origin');
   if (origin !== null && origin !== new URL(request.url).origin) return rpcError(null, -32600, 'Forbidden origin', 403);
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...headers, Allow: 'POST' } });
@@ -174,16 +175,24 @@ export async function handleMcp(request: Request, fetcher: typeof fetch = fetch,
     })) });
   }
   if (method === 'tools/call') {
-    if(typeof params.name==='string'&&privateTools.some(t=>t.name===params.name)){
-      rpcTool=params.name;
-      if(!authorized(env,sportsAuthorized))return rpcError(requestId,-32601,'Unknown tool or invalid arguments');
-      if(params.arguments!==undefined&&!isObject(params.arguments))return rpcError(requestId,-32602,'Invalid arguments');
-      return rpcResult(requestId,await callMoneyPuck(params.name,(params.arguments??{}) as Record<string,unknown>,env,correlationId));
-    }
-    if (typeof params.name !== 'string' || !tools.some(t => t.name === params.name) ||
-        (params.arguments !== undefined && !isObject(params.arguments))) return rpcError(requestId, -32602, 'Unknown tool or invalid arguments');
+    const privateTool=typeof params.name==='string'&&privateTools.some(t=>t.name===params.name);
+    if(privateTool&&!authorized(env,sportsAuthorized))return rpcError(requestId,-32601,'Unknown tool or invalid arguments');
+    if(typeof params.name!=='string'||(!privateTool&&!tools.some(t=>t.name===params.name))||
+       (params.arguments!==undefined&&!isObject(params.arguments)))return rpcError(requestId,-32602,'Unknown tool or invalid arguments');
     rpcTool=params.name;
-    return rpcResult(requestId, await call(params.name, (params.arguments ?? {}) as Record<string, unknown>, fetcher, env,correlationId));
+    const args=(params.arguments??{}) as Record<string,unknown>;
+    const action=toolAction(params.name,args);
+    if(action){
+      const failure=await limitAction(request,env,action,githubUserId);
+      if(failure){
+        // A tool error is not an OAuth/transport failure. Keep the connection usable.
+        const response=rpcResult(requestId,result(failure.body,true));
+        response.headers.set('Retry-After',String(failure.body.retryAfterSeconds));
+        return response;
+      }
+    }
+    return rpcResult(requestId,privateTool?await callMoneyPuck(params.name,args,env,correlationId):
+      await call(params.name,args,fetcher,env,correlationId));
   }
   return rpcError(requestId, -32601, 'Method not found');
 }

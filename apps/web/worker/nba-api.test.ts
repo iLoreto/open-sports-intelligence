@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker from './index.ts';
+import realWorker from './index.ts';
+const allow={limit:async()=>({success:true})};
+const worker={fetch:(req:Request,env:Parameters<typeof realWorker.fetch>[1])=>realWorker.fetch(req,{
+  SPORTS_CLIENT_RATE_LIMIT:allow,SPORTS_SERVICE_RATE_LIMIT:allow,SPORTS_PROVIDER_RATE_LIMIT:allow,SPORTS_HEAVY_RATE_LIMIT:allow,...env
+})};
 
 const assets = { fetch: async () => new Response('asset') };
 const request = (path: string) => new Request('https://example.test' + path);
@@ -110,3 +114,4 @@ test('NBA comparison does not retry permanent upstream denial or replace it with
     assert.equal(calls.length, 2);
   } finally { globalThis.fetch = originalFetch; }
 });
+

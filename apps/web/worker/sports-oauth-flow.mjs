@@ -142,7 +142,7 @@ export async function apiHandler(req,e,ctx){
  const legacy=props?.ownerId===LEGACY_OWNER_ID&&userId===String(LEGACY_OWNER_ID)&&!Object.hasOwn(props,'githubUserId');
  if(!current&&!legacy)return response('Forbidden',403);
  // Same existing sports dispatch for every valid identity, including old owner grants.
- return handleMcp(req,fetch,e,true);
+ return handleMcp(req,fetch,e,true,userId);
 }
 export function createGateway(provider){return {fetch(req,e,ctx){
  const u=new URL(req.url);

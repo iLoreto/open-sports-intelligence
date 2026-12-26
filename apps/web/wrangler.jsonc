@@ -16,6 +16,12 @@
   "compatibility_flags": ["global_fetch_strictly_public"],
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   "previews": {},
+  "ratelimits": [
+    {"name":"SPORTS_CLIENT_RATE_LIMIT","namespace_id":"1839612491","simple":{"limit":60,"period":60}},
+    {"name":"SPORTS_SERVICE_RATE_LIMIT","namespace_id":"1839612492","simple":{"limit":300,"period":60}},
+    {"name":"SPORTS_PROVIDER_RATE_LIMIT","namespace_id":"1839612493","simple":{"limit":120,"period":60}},
+    {"name":"SPORTS_HEAVY_RATE_LIMIT","namespace_id":"1839612494","simple":{"limit":30,"period":60}}
+  ],
   "d1_databases": [
     {
       "binding": "DB",

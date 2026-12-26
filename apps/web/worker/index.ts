@@ -7,6 +7,7 @@ import { moneyPuckComparison } from './moneypuck.ts';
 import type { ScanDatabase } from './scan-cache.ts';
 import { scanMarketQuotes } from './market-scan.ts';
 import { observeRequest, traceId } from './diagnostics.ts';
+import { webAction, limitAction, limitResponse } from './rate-limit.ts';
 interface Environment extends MoneyPuckGateway { ASSETS: { fetch(request: Request): Promise<Response> }; DB?: ScanDatabase; DEEP_DIVE_ACCESS?: string; DEEP_DIVE_ENTITLEMENTS?: { fetch(request: Request): Promise<Response> } }
 type Team = { id: number; full_name: string };
 type Game = { id: number; date: string; status: string; home_team: Team; visitor_team: Team; home_team_score: number; visitor_team_score: number };
@@ -104,6 +105,11 @@ async function dispatch(request: Request, env: Environment, ctx?:unknown): Promi
       if (!configured(env)) return new Response('Service not configured or disabled',{status:503,headers:{'Cache-Control':'no-store'}});
       const {default:ownerGateway}=await import('./sports-oauth.mjs');
       return ownerGateway.fetch(request,env,ctx);
+    }
+    const action=webAction(request);
+    if(action){
+      const failure=await limitAction(request,env,action);
+      if(failure)return limitResponse(failure);
     }
     if (url.pathname === '/api/health') return json({ status: 'ok', activeSports: ['nba', 'tennis'], backgroundScanning: false });
     if (url.pathname === '/api/nhl/xg-comparison') {
