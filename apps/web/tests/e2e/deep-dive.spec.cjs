@@ -74,3 +74,33 @@ test('Research tab runs the shared free Deep Dive for two selected teams and sam
  await dialog.getByRole('button',{name:'Close'}).click();
  await expect(page.getByRole('button',{name:'Basic comparison'})).toBeVisible();
 });
+
+test('Deep Dive retries a browser syntax failure with an absolute same-origin URL',async({page})=>{
+ await page.addInitScript(()=>{
+  const original=window.fetch.bind(window);let failed=false;
+  window.fetch=(input,init)=>{
+   if(String(input).includes('/api/games/deep-dive?')&&!failed){
+    failed=true;
+    return Promise.reject(new DOMException('The string did not match the expected pattern.','SyntaxError'));
+   }
+   return original(input,init);
+  };
+ });
+ let calls=0;
+ await page.route('**/api/games/deep-dive?**',r=>{
+  calls++;const url=new URL(r.request().url());
+  expect(url.origin).toBe(new URL(base).origin);
+  expect(url.searchParams.get('game')).toBe('123');
+  return r.fulfill({status:503,json:{error:'Verified ESPN deep-dive data temporarily unavailable'}});
+ });
+ await openScanner(page);
+ await page.getByRole('button',{name:'Deep Dive Alpha vs Beta'}).click();
+ await expect(page.locator('osi-deep-dive dialog')).toContainText('Verified ESPN deep-dive data temporarily unavailable');
+ expect(calls).toBe(1);
+});
+test('Deep Dive identifies malformed HTTP responses',async({page})=>{
+ await page.route('**/api/games/deep-dive?**',r=>r.fulfill({status:502,contentType:'text/html',body:'Bad gateway'}));
+ await openScanner(page);
+ await page.getByRole('button',{name:'Deep Dive Alpha vs Beta'}).click();
+ await expect(page.locator('osi-deep-dive dialog')).toContainText('Deep Dive returned an invalid response (HTTP 502)');
+});
