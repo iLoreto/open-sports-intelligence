@@ -68,3 +68,27 @@ Cloudflare GET schedules reports a legacy `*/2 * * * *` cron on the live analysi
 2. Reproduce the 14 failed requests after the approved fix, then rerun the representative matrix with identical inputs where still available. Account for changing snapshots honestly; a single successful retry is not proof of reliability.
 3. Extend installed ChatGPT acceptance and browser coverage, including error behavior; confirm supported historical/live/future/empty/invalid cases without flooding production. Fixture matrix from #231 already covers additional sample sizes and partial histories; it is not a production pass.
 4. Keep #117 open. This evidence-only PR changes no runtime code or configuration. R2, PR CI and owner approval required before any merge; no production rollout authorized here.
+
+
+## Owner-authorized follow-up — cron cleanup and CPU investigation (2026-12-28, 11:54–11:57 PST)
+
+The original 40-pair matrix and its JSON evidence above are unchanged. The following is a separate follow-up, not a replacement acceptance run.
+
+- Owner explicitly authorized removing the obsolete analysis Worker cron. Read the current Cloudflare schedules, confirmed the sole schedule was `*/2 * * * *`, then replaced that Worker's schedules with an empty list. Read-back GET confirmed no schedules. The independent `moneypuck-harvester` schedule remains `0 12 * * *` (04:00 PST, 05:00 PDT). The analysis Worker's checked-in Wrangler configuration already has no triggers; no repository config change is necessary. No deployment, billing, auth or source-code change. This removes 720 scheduled trigger opportunities per day; no claim that it fixes the CPU exceptions.
+- Refresh verified the active production deployment and version unchanged, main still `23d1d3c92bdca08f0041bb29d8229ed6ccfdb348`. Authenticated NBA smoke PASS at 19:54:19 UTC after cleanup.
+- Two bounded exact-input retests, on the same version and without a runtime patch:
+
+| Previously unavailable case | Retest (UTC) | Result |
+|---|---|---|
+| NBA standard, event 401910207 | 19:54:59 | MATCH, REST/MCP 200/200, snapshot and normalized report equal |
+| WNBA team DD, teams 3/6, n=10 | 19:57:05.964 | MATCH, REST/MCP 200/200, snapshot, model, fingerprint, team statistics, H2H and normalized report equal |
+
+WNBA retest snapshot: `espn-normalized-v1:a6252962e853cc92eb70b6ed663aa88b03440cf42fcb6535f601c5eddffbd384`; report fingerprint `5dac9ffc09bc97591b4e8b97175b0fca3c6b825fa45624aa1663641ae2655aed`; model `historical-lean-v1`; coverage partial, historyPartial false. The two original failures remain valid observations; these retests demonstrate intermittence, not a causal relationship to cron removal or reliable global acceptance.
+
+### CPU investigation
+- Cloudflare version lookup confirms standard usage model but omits runtime limits; account entitlement lookup was denied (missing billing scope). The [Workers limits documentation](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) distinguishes active CPU from network wait, and states the default CPU budget is established at version upload. Neither actual budget nor billing tier is established here.
+- Two CPU profile requests for the active version returned HTTP 404 / Cloudflare 10393: "No recent executions were found for this Worker." Telemetry key discovery within the original failure window yielded wall-duration and application diagnostic fields but no CPU-time field; invocation logs and traces are disabled in the current configuration. Therefore no CPU profile or measured code hotspot was obtained.
+- Reviewed the shared provider transport (`espn-service.ts`), shared analysis (`matchup-analysis.ts`), normalized snapshot and Deep Dive report generation. Team-only comparisons resolve two profiles and fetch at least three season schedules per team (five for NFL/NCAAF), plus standings and injury metadata; event comparisons use the event summary and generally two seasons (five for NFL/NCAAF). Large upstream JSON buffering and parsing, schedule normalization, and canonical hashing are candidates for measurement, not confirmed causes. Prior #234 already bounds and compacts provider data; reducing history, changing snapshots or loosening bounds without evidence would jeopardize parity.
+- Next: obtain the actual CPU entitlement/version budget and per-invocation CPU evidence or a valid profile; if needed, owner-authorize time-bounded observability configuration / preview instrumentation with only safe route, byte and stage measurements. Establish a measured hotspot and regression baseline before any runtime patch. Rerun all originally unavailable cases and full matrix after an approved fix; extend installed connector acceptance.
+
+**DTRD remains blocked at acceptance:** prior PR CI passed; follow-up evidence commit requires its own CI and independent R2/owner review. No merge, code deployment or speculative optimization. Keep #117 open.
