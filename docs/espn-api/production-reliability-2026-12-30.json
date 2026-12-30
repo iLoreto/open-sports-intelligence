@@ -1,0 +1,2083 @@
+{
+  "date": "2026-12-30",
+  "issue": 117,
+  "mainSha": "2923384fe692660bf6b29be205c51ed9ea0e06e1",
+  "version": "53ffb26a-1b13-42a3-ab71-96f4e508a47b",
+  "deployment": "328fdee9-3657-4771-9d57-429b2f9a0462",
+  "build": "45c5b22a-6f7b-49ca-bf98-85aefc74dad4",
+  "status": "BLOCKED",
+  "uniqueMatrix": {
+    "match": 23,
+    "unavailable": 3,
+    "notRun": 14,
+    "total": 40
+  },
+  "attempts": {
+    "match": 23,
+    "dataChanged": 1,
+    "unavailable": 3,
+    "total": 27
+  },
+  "retest": [
+    {
+      "input": {
+        "kind": "analyze_matchup",
+        "league": "nba",
+        "eventId": "401910207"
+      },
+      "result": {
+        "startedAt": "2026-12-30T20:23:38.196Z",
+        "kind": "analyze_matchup",
+        "league": "nba",
+        "request": {
+          "league": "nba",
+          "eventId": "401910207"
+        },
+        "auth": {
+          "http": 200,
+          "requestId": "442f671f-339b-427f-8f1b-000a8ac67d11",
+          "status": "ok"
+        },
+        "status": "MATCH",
+        "api": {
+          "http": 200,
+          "requestId": "c1900caa-1a9a-44ec-b49b-6f14be00d43e",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:23:38.773Z",
+          "snapshotId": "espn-normalized-v1:f69fcf59febef9d09a3eec0b50a1baa3264e3cca634537c0607aa4eb044869aa",
+          "reportFingerprint": null,
+          "modelVersion": null,
+          "historyPartial": false,
+          "coverage": null,
+          "teams": [
+            {
+              "id": "28",
+              "sample": 5
+            },
+            {
+              "id": "3",
+              "sample": 5
+            }
+          ],
+          "headToHeadSample": 2
+        },
+        "mcp": {
+          "http": 200,
+          "requestId": "f42dc51e-2830-4b72-a67c-0d4049062313",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:23:38.513Z",
+          "snapshotId": "espn-normalized-v1:f69fcf59febef9d09a3eec0b50a1baa3264e3cca634537c0607aa4eb044869aa",
+          "reportFingerprint": null,
+          "modelVersion": null,
+          "historyPartial": false,
+          "coverage": null,
+          "teams": [
+            {
+              "id": "28",
+              "sample": 5
+            },
+            {
+              "id": "3",
+              "sample": 5
+            }
+          ],
+          "headToHeadSample": 2
+        },
+        "matches": {
+          "teams": true,
+          "snapshot": true,
+          "model": null,
+          "fingerprint": null,
+          "teamStatistics": true,
+          "headToHead": true,
+          "normalizedReport": true
+        },
+        "differingFields": [],
+        "otherDifferingFieldCount": 0,
+        "coverage": "One production request per transport; DATA_CHANGED means different snapshot identities and is inconclusive, not parity success. Partial history stays partial. Not installed ChatGPT acceptance or proof across other inputs."
+      }
+    },
+    {
+      "input": {
+        "kind": "deep_dive_teams",
+        "league": "nhl",
+        "leftTeamId": "30",
+        "rightTeamId": "37",
+        "sample": "10"
+      },
+      "result": {
+        "startedAt": "2026-12-30T20:23:44.659Z",
+        "kind": "deep_dive_teams",
+        "league": "nhl",
+        "request": {
+          "league": "nhl",
+          "leftTeamId": "30",
+          "rightTeamId": "37",
+          "sample": 10
+        },
+        "auth": {
+          "http": 200,
+          "requestId": "42396950-de1a-40b2-950e-c5ab23c7c73b",
+          "status": "ok"
+        },
+        "status": "MATCH",
+        "api": {
+          "http": 200,
+          "requestId": "974efe9a-69a1-4bce-b2a5-69d529607f18",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:23:45.379Z",
+          "snapshotId": "espn-normalized-v1:6330e76ed697bf459d010ddd1847edb66621a91f58da35e0bdf5caccc3070b65",
+          "reportFingerprint": "deeeb262db787ba7809dfbe9ee3295aaaa5d4d32ad4379a15a4ad05c831d44d0",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "30",
+              "sample": 10,
+              "selected": {
+                "wins": 5,
+                "draws": 0,
+                "losses": 5,
+                "averageScored": 2.8,
+                "averageAllowed": 3.7
+              }
+            },
+            {
+              "id": "37",
+              "sample": 10,
+              "selected": {
+                "wins": 3,
+                "draws": 0,
+                "losses": 7,
+                "averageScored": 3.1,
+                "averageAllowed": 3.3
+              }
+            }
+          ],
+          "headToHeadSample": 8
+        },
+        "mcp": {
+          "http": 200,
+          "requestId": "3af7a6f5-da3d-4741-9c9c-c383d5278d58",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:23:44.901Z",
+          "snapshotId": "espn-normalized-v1:6330e76ed697bf459d010ddd1847edb66621a91f58da35e0bdf5caccc3070b65",
+          "reportFingerprint": "deeeb262db787ba7809dfbe9ee3295aaaa5d4d32ad4379a15a4ad05c831d44d0",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "30",
+              "sample": 10,
+              "selected": {
+                "wins": 5,
+                "draws": 0,
+                "losses": 5,
+                "averageScored": 2.8,
+                "averageAllowed": 3.7
+              }
+            },
+            {
+              "id": "37",
+              "sample": 10,
+              "selected": {
+                "wins": 3,
+                "draws": 0,
+                "losses": 7,
+                "averageScored": 3.1,
+                "averageAllowed": 3.3
+              }
+            }
+          ],
+          "headToHeadSample": 8
+        },
+        "matches": {
+          "teams": true,
+          "snapshot": true,
+          "model": true,
+          "fingerprint": true,
+          "teamStatistics": true,
+          "headToHead": true,
+          "normalizedReport": true
+        },
+        "differingFields": [],
+        "otherDifferingFieldCount": 0,
+        "coverage": "One production request per transport; DATA_CHANGED means different snapshot identities and is inconclusive, not parity success. Partial history stays partial. Not installed ChatGPT acceptance or proof across other inputs."
+      }
+    },
+    {
+      "input": {
+        "kind": "analyze_matchup",
+        "league": "nhl",
+        "eventId": "401893012"
+      },
+      "result": {
+        "startedAt": "2026-12-30T20:23:51.183Z",
+        "kind": "analyze_matchup",
+        "league": "nhl",
+        "request": {
+          "league": "nhl",
+          "eventId": "401893012"
+        },
+        "auth": {
+          "http": 200,
+          "requestId": "6d821872-51b0-4537-860c-e75c69867c6a",
+          "status": "ok"
+        },
+        "status": "MATCH",
+        "api": {
+          "http": 200,
+          "requestId": "49bd3fc9-83b0-4e9e-9240-be5e3883f7d3",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:23:52.026Z",
+          "snapshotId": "espn-normalized-v1:8aa9105a968b14e666cd38685e270367fefc79ecc937cb5acd60e235918dbb4e",
+          "reportFingerprint": null,
+          "modelVersion": null,
+          "historyPartial": false,
+          "coverage": null,
+          "teams": [
+            {
+              "id": "30",
+              "sample": 5
+            },
+            {
+              "id": "37",
+              "sample": 5
+            }
+          ],
+          "headToHeadSample": 4
+        },
+        "mcp": {
+          "http": 200,
+          "requestId": "0c92d26c-d972-4ebc-a536-74bfdbb21c80",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:23:51.606Z",
+          "snapshotId": "espn-normalized-v1:8aa9105a968b14e666cd38685e270367fefc79ecc937cb5acd60e235918dbb4e",
+          "reportFingerprint": null,
+          "modelVersion": null,
+          "historyPartial": false,
+          "coverage": null,
+          "teams": [
+            {
+              "id": "30",
+              "sample": 5
+            },
+            {
+              "id": "37",
+              "sample": 5
+            }
+          ],
+          "headToHeadSample": 4
+        },
+        "matches": {
+          "teams": true,
+          "snapshot": true,
+          "model": null,
+          "fingerprint": null,
+          "teamStatistics": true,
+          "headToHead": true,
+          "normalizedReport": true
+        },
+        "differingFields": [],
+        "otherDifferingFieldCount": 0,
+        "coverage": "One production request per transport; DATA_CHANGED means different snapshot identities and is inconclusive, not parity success. Partial history stays partial. Not installed ChatGPT acceptance or proof across other inputs."
+      }
+    },
+    {
+      "input": {
+        "kind": "analyze_matchup",
+        "league": "mlb",
+        "eventId": "401897386"
+      },
+      "result": {
+        "startedAt": "2026-12-30T20:23:57.752Z",
+        "kind": "analyze_matchup",
+        "league": "mlb",
+        "request": {
+          "league": "mlb",
+          "eventId": "401897386"
+        },
+        "auth": {
+          "http": 200,
+          "requestId": "87e761e5-679c-4545-9afc-daac9e3ec917",
+          "status": "ok"
+        },
+        "status": "DATA_CHANGED",
+        "api": {
+          "http": 200,
+          "requestId": "266b5b0a-d350-47b5-b4eb-ac3385a8bf86",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:23:58.518Z",
+          "snapshotId": "espn-normalized-v1:2ae5294cde862b837283486dc76f6478c5177bfafec11122ebace9e09e57c759",
+          "reportFingerprint": null,
+          "modelVersion": null,
+          "historyPartial": true,
+          "coverage": null,
+          "teams": [
+            {
+              "id": "10",
+              "sample": 5
+            },
+            {
+              "id": "19",
+              "sample": 4
+            }
+          ],
+          "headToHeadSample": 4
+        },
+        "mcp": {
+          "http": 200,
+          "requestId": "024e338d-72b1-46fa-ae2f-9e6b768d2652",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:23:58.065Z",
+          "snapshotId": "espn-normalized-v1:6ef3d9d790198007d5dc25717b2f1c7f2f0b3aa80c23ba58c53b9b9bb06bfc80",
+          "reportFingerprint": null,
+          "modelVersion": null,
+          "historyPartial": true,
+          "coverage": null,
+          "teams": [
+            {
+              "id": "10",
+              "sample": 5
+            },
+            {
+              "id": "19",
+              "sample": 5
+            }
+          ],
+          "headToHeadSample": 4
+        },
+        "matches": {
+          "teams": true,
+          "snapshot": false,
+          "model": null,
+          "fingerprint": null,
+          "teamStatistics": false,
+          "headToHead": true,
+          "normalizedReport": false
+        },
+        "differingFields": [
+          "snapshotId",
+          "teams"
+        ],
+        "otherDifferingFieldCount": 0,
+        "coverage": "One production request per transport; DATA_CHANGED means different snapshot identities and is inconclusive, not parity success. Partial history stays partial. Not installed ChatGPT acceptance or proof across other inputs."
+      }
+    },
+    {
+      "input": {
+        "kind": "deep_dive_teams",
+        "league": "wnba",
+        "leftTeamId": "3",
+        "rightTeamId": "6",
+        "sample": "10"
+      },
+      "result": {
+        "startedAt": "2026-12-30T20:24:04.340Z",
+        "kind": "deep_dive_teams",
+        "league": "wnba",
+        "request": {
+          "league": "wnba",
+          "leftTeamId": "3",
+          "rightTeamId": "6",
+          "sample": 10
+        },
+        "auth": {
+          "http": 200,
+          "requestId": "c1da4fcc-06a6-4496-aa31-935b61567c94",
+          "status": "ok"
+        },
+        "status": "MATCH",
+        "api": {
+          "http": 200,
+          "requestId": "5f322c45-6954-436b-adbd-157ec2d089df",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:05.166Z",
+          "snapshotId": "espn-normalized-v1:a6252962e853cc92eb70b6ed663aa88b03440cf42fcb6535f601c5eddffbd384",
+          "reportFingerprint": "5dac9ffc09bc97591b4e8b97175b0fca3c6b825fa45624aa1663641ae2655aed",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "3",
+              "sample": 10,
+              "selected": {
+                "wins": 7,
+                "draws": 0,
+                "losses": 3,
+                "averageScored": 91.9,
+                "averageAllowed": 83.7
+              }
+            },
+            {
+              "id": "6",
+              "sample": 10,
+              "selected": {
+                "wins": 4,
+                "draws": 0,
+                "losses": 6,
+                "averageScored": 82.7,
+                "averageAllowed": 85.7
+              }
+            }
+          ],
+          "headToHeadSample": 7
+        },
+        "mcp": {
+          "http": 200,
+          "requestId": "f95eb06c-ae78-407e-973c-b03db2ae24e5",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:04.830Z",
+          "snapshotId": "espn-normalized-v1:a6252962e853cc92eb70b6ed663aa88b03440cf42fcb6535f601c5eddffbd384",
+          "reportFingerprint": "5dac9ffc09bc97591b4e8b97175b0fca3c6b825fa45624aa1663641ae2655aed",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "3",
+              "sample": 10,
+              "selected": {
+                "wins": 7,
+                "draws": 0,
+                "losses": 3,
+                "averageScored": 91.9,
+                "averageAllowed": 83.7
+              }
+            },
+            {
+              "id": "6",
+              "sample": 10,
+              "selected": {
+                "wins": 4,
+                "draws": 0,
+                "losses": 6,
+                "averageScored": 82.7,
+                "averageAllowed": 85.7
+              }
+            }
+          ],
+          "headToHeadSample": 7
+        },
+        "matches": {
+          "teams": true,
+          "snapshot": true,
+          "model": true,
+          "fingerprint": true,
+          "teamStatistics": true,
+          "headToHead": true,
+          "normalizedReport": true
+        },
+        "differingFields": [],
+        "otherDifferingFieldCount": 0,
+        "coverage": "One production request per transport; DATA_CHANGED means different snapshot identities and is inconclusive, not parity success. Partial history stays partial. Not installed ChatGPT acceptance or proof across other inputs."
+      }
+    },
+    {
+      "input": {
+        "kind": "analyze_matchup",
+        "league": "wnba",
+        "eventId": "401857080"
+      },
+      "result": {
+        "startedAt": "2026-12-30T20:24:11.049Z",
+        "kind": "analyze_matchup",
+        "league": "wnba",
+        "request": {
+          "league": "wnba",
+          "eventId": "401857080"
+        },
+        "auth": {
+          "http": 200,
+          "requestId": "8e8ec785-5944-4c71-ade9-f7c2ec7205f8",
+          "status": "ok"
+        },
+        "status": "MATCH",
+        "api": {
+          "http": 200,
+          "requestId": "4361ddfd-8640-43ab-8ad2-954bfec8990c",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:11.551Z",
+          "snapshotId": "espn-normalized-v1:fbcb62080b80330eaa459a856611e9ed1fed493ed152ace43b201ce1075543e6",
+          "reportFingerprint": null,
+          "modelVersion": null,
+          "historyPartial": false,
+          "coverage": null,
+          "teams": [
+            {
+              "id": "3",
+              "sample": 5
+            },
+            {
+              "id": "6",
+              "sample": 5
+            }
+          ],
+          "headToHeadSample": 5
+        },
+        "mcp": {
+          "http": 200,
+          "requestId": "f6f6a390-41ba-4877-b8f0-d37d63694c94",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:11.309Z",
+          "snapshotId": "espn-normalized-v1:fbcb62080b80330eaa459a856611e9ed1fed493ed152ace43b201ce1075543e6",
+          "reportFingerprint": null,
+          "modelVersion": null,
+          "historyPartial": false,
+          "coverage": null,
+          "teams": [
+            {
+              "id": "3",
+              "sample": 5
+            },
+            {
+              "id": "6",
+              "sample": 5
+            }
+          ],
+          "headToHeadSample": 5
+        },
+        "matches": {
+          "teams": true,
+          "snapshot": true,
+          "model": null,
+          "fingerprint": null,
+          "teamStatistics": true,
+          "headToHead": true,
+          "normalizedReport": true
+        },
+        "differingFields": [],
+        "otherDifferingFieldCount": 0,
+        "coverage": "One production request per transport; DATA_CHANGED means different snapshot identities and is inconclusive, not parity success. Partial history stays partial. Not installed ChatGPT acceptance or proof across other inputs."
+      }
+    },
+    {
+      "input": {
+        "kind": "deep_dive_teams",
+        "league": "ncaaf",
+        "leftTeamId": "259",
+        "rightTeamId": "349",
+        "sample": "5"
+      },
+      "result": {
+        "startedAt": "2026-12-30T20:24:17.641Z",
+        "kind": "deep_dive_teams",
+        "league": "ncaaf",
+        "request": {
+          "league": "ncaaf",
+          "leftTeamId": "259",
+          "rightTeamId": "349",
+          "sample": 5
+        },
+        "auth": {
+          "http": 200,
+          "requestId": "96d9d4f0-4b00-4417-a036-dea0b4d59d40",
+          "status": "ok"
+        },
+        "status": "MATCH",
+        "api": {
+          "http": 200,
+          "requestId": "efb7a275-71fd-4e70-850c-af8fff7ef2d8",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:18.563Z",
+          "snapshotId": "espn-normalized-v1:be464b66060ea9218dd8b5f7a27ff04b4c8daf1debabed2b95bcb67c5a6ef55d",
+          "reportFingerprint": "4908b30231770975e08530a2983317b7d702876f6c1db56ef0c31e8ba6b50ec9",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "259",
+              "sample": 5,
+              "selected": {
+                "wins": 0,
+                "draws": 0,
+                "losses": 5,
+                "averageScored": 14.4,
+                "averageAllowed": 31.4
+              }
+            },
+            {
+              "id": "349",
+              "sample": 5,
+              "selected": {
+                "wins": 3,
+                "draws": 0,
+                "losses": 2,
+                "averageScored": 23.2,
+                "averageAllowed": 19.6
+              }
+            }
+          ],
+          "headToHeadSample": 1
+        },
+        "mcp": {
+          "http": 200,
+          "requestId": "0efcf289-829b-4b6a-b584-6d106652240d",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:18.128Z",
+          "snapshotId": "espn-normalized-v1:be464b66060ea9218dd8b5f7a27ff04b4c8daf1debabed2b95bcb67c5a6ef55d",
+          "reportFingerprint": "4908b30231770975e08530a2983317b7d702876f6c1db56ef0c31e8ba6b50ec9",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "259",
+              "sample": 5,
+              "selected": {
+                "wins": 0,
+                "draws": 0,
+                "losses": 5,
+                "averageScored": 14.4,
+                "averageAllowed": 31.4
+              }
+            },
+            {
+              "id": "349",
+              "sample": 5,
+              "selected": {
+                "wins": 3,
+                "draws": 0,
+                "losses": 2,
+                "averageScored": 23.2,
+                "averageAllowed": 19.6
+              }
+            }
+          ],
+          "headToHeadSample": 1
+        },
+        "matches": {
+          "teams": true,
+          "snapshot": true,
+          "model": true,
+          "fingerprint": true,
+          "teamStatistics": true,
+          "headToHead": true,
+          "normalizedReport": true
+        },
+        "differingFields": [],
+        "otherDifferingFieldCount": 0,
+        "coverage": "One production request per transport; DATA_CHANGED means different snapshot identities and is inconclusive, not parity success. Partial history stays partial. Not installed ChatGPT acceptance or proof across other inputs."
+      }
+    },
+    {
+      "input": {
+        "kind": "analyze_matchup",
+        "league": "ncaaf",
+        "eventId": "401874423"
+      },
+      "result": {
+        "startedAt": "2026-12-30T20:24:24.296Z",
+        "kind": "analyze_matchup",
+        "league": "ncaaf",
+        "request": {
+          "league": "ncaaf",
+          "eventId": "401874423"
+        },
+        "auth": {
+          "http": 200,
+          "requestId": "64642e52-6c19-49be-bb5b-0dd1c3f00ea5",
+          "status": "ok"
+        },
+        "status": "MATCH",
+        "api": {
+          "http": 200,
+          "requestId": "35e61ae4-9951-4011-b644-c77e4f06439b",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:24.775Z",
+          "snapshotId": "espn-normalized-v1:96a4f6ae66f8c61d7ddde8b20a56e674e8aa4675bdbddd4416721e3eaa0c1630",
+          "reportFingerprint": null,
+          "modelVersion": null,
+          "historyPartial": false,
+          "coverage": null,
+          "teams": [
+            {
+              "id": "259",
+              "sample": 5
+            },
+            {
+              "id": "349",
+              "sample": 5
+            }
+          ],
+          "headToHeadSample": 0
+        },
+        "mcp": {
+          "http": 200,
+          "requestId": "09279280-5f0e-41a1-935a-993cbe95cdd5",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:24.540Z",
+          "snapshotId": "espn-normalized-v1:96a4f6ae66f8c61d7ddde8b20a56e674e8aa4675bdbddd4416721e3eaa0c1630",
+          "reportFingerprint": null,
+          "modelVersion": null,
+          "historyPartial": false,
+          "coverage": null,
+          "teams": [
+            {
+              "id": "259",
+              "sample": 5
+            },
+            {
+              "id": "349",
+              "sample": 5
+            }
+          ],
+          "headToHeadSample": 0
+        },
+        "matches": {
+          "teams": true,
+          "snapshot": true,
+          "model": null,
+          "fingerprint": null,
+          "teamStatistics": true,
+          "headToHead": true,
+          "normalizedReport": true
+        },
+        "differingFields": [],
+        "otherDifferingFieldCount": 0,
+        "coverage": "One production request per transport; DATA_CHANGED means different snapshot identities and is inconclusive, not parity success. Partial history stays partial. Not installed ChatGPT acceptance or proof across other inputs."
+      }
+    },
+    {
+      "input": {
+        "kind": "analyze_matchup",
+        "league": "ncaam",
+        "eventId": "401909692"
+      },
+      "result": {
+        "startedAt": "2026-12-30T20:24:30.559Z",
+        "kind": "analyze_matchup",
+        "league": "ncaam",
+        "request": {
+          "league": "ncaam",
+          "eventId": "401909692"
+        },
+        "auth": {
+          "http": 200,
+          "requestId": "5d565928-baea-4b5f-867c-ae4c965d586d",
+          "status": "ok"
+        },
+        "status": "MATCH",
+        "api": {
+          "http": 200,
+          "requestId": "c41e7cf9-cbc9-49bb-936d-97fdc2539309",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:30.846Z",
+          "snapshotId": "espn-normalized-v1:b4441c5783550f42266ec29a4b77ce63a1d1163a424b5881d8ddaa26c3a13936",
+          "reportFingerprint": null,
+          "modelVersion": null,
+          "historyPartial": false,
+          "coverage": null,
+          "teams": [
+            {
+              "id": "2641",
+              "sample": 5
+            },
+            {
+              "id": "150",
+              "sample": 5
+            }
+          ],
+          "headToHeadSample": 1
+        },
+        "mcp": {
+          "http": 200,
+          "requestId": "511f50c1-cf2e-4771-8115-9d092487b434",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:30.696Z",
+          "snapshotId": "espn-normalized-v1:b4441c5783550f42266ec29a4b77ce63a1d1163a424b5881d8ddaa26c3a13936",
+          "reportFingerprint": null,
+          "modelVersion": null,
+          "historyPartial": false,
+          "coverage": null,
+          "teams": [
+            {
+              "id": "2641",
+              "sample": 5
+            },
+            {
+              "id": "150",
+              "sample": 5
+            }
+          ],
+          "headToHeadSample": 1
+        },
+        "matches": {
+          "teams": true,
+          "snapshot": true,
+          "model": null,
+          "fingerprint": null,
+          "teamStatistics": true,
+          "headToHead": true,
+          "normalizedReport": true
+        },
+        "differingFields": [],
+        "otherDifferingFieldCount": 0,
+        "coverage": "One production request per transport; DATA_CHANGED means different snapshot identities and is inconclusive, not parity success. Partial history stays partial. Not installed ChatGPT acceptance or proof across other inputs."
+      }
+    },
+    {
+      "input": {
+        "kind": "deep_dive_teams",
+        "league": "ncaav",
+        "leftTeamId": "221",
+        "rightTeamId": "97",
+        "sample": "10"
+      },
+      "result": {
+        "startedAt": "2026-12-30T20:24:36.569Z",
+        "kind": "deep_dive_teams",
+        "league": "ncaav",
+        "request": {
+          "league": "ncaav",
+          "leftTeamId": "221",
+          "rightTeamId": "97",
+          "sample": 10
+        },
+        "auth": {
+          "http": 200,
+          "requestId": "44361053-9797-4d8a-aafb-cccab20609f2",
+          "status": "ok"
+        },
+        "status": "MATCH",
+        "api": {
+          "http": 200,
+          "requestId": "fe5387dc-4e2a-47fa-9e27-0c6d6974d504",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:37.378Z",
+          "snapshotId": "espn-normalized-v1:2eded3ab164ab9cfb004a066d0b381659a4e891d286c73db2efc6e8b73072665",
+          "reportFingerprint": "a5539382a5e7aba6fea34841b488bfe4d86be6f7bdf7899d6ec687f1b0ab405f",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "221",
+              "sample": 10,
+              "selected": {
+                "wins": 10,
+                "draws": 0,
+                "losses": 0,
+                "averageScored": 3,
+                "averageAllowed": 0.2
+              }
+            },
+            {
+              "id": "97",
+              "sample": 10,
+              "selected": {
+                "wins": 8,
+                "draws": 0,
+                "losses": 2,
+                "averageScored": 2.5,
+                "averageAllowed": 1
+              }
+            }
+          ],
+          "headToHeadSample": 3
+        },
+        "mcp": {
+          "http": 200,
+          "requestId": "bc4b797f-e1b5-409b-b184-d267dd351864",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:37.026Z",
+          "snapshotId": "espn-normalized-v1:2eded3ab164ab9cfb004a066d0b381659a4e891d286c73db2efc6e8b73072665",
+          "reportFingerprint": "a5539382a5e7aba6fea34841b488bfe4d86be6f7bdf7899d6ec687f1b0ab405f",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "221",
+              "sample": 10,
+              "selected": {
+                "wins": 10,
+                "draws": 0,
+                "losses": 0,
+                "averageScored": 3,
+                "averageAllowed": 0.2
+              }
+            },
+            {
+              "id": "97",
+              "sample": 10,
+              "selected": {
+                "wins": 8,
+                "draws": 0,
+                "losses": 2,
+                "averageScored": 2.5,
+                "averageAllowed": 1
+              }
+            }
+          ],
+          "headToHeadSample": 3
+        },
+        "matches": {
+          "teams": true,
+          "snapshot": true,
+          "model": true,
+          "fingerprint": true,
+          "teamStatistics": true,
+          "headToHead": true,
+          "normalizedReport": true
+        },
+        "differingFields": [],
+        "otherDifferingFieldCount": 0,
+        "coverage": "One production request per transport; DATA_CHANGED means different snapshot identities and is inconclusive, not parity success. Partial history stays partial. Not installed ChatGPT acceptance or proof across other inputs."
+      }
+    },
+    {
+      "input": {
+        "kind": "deep_dive_teams",
+        "league": "epl",
+        "leftTeamId": "388",
+        "rightTeamId": "363",
+        "sample": "20"
+      },
+      "result": {
+        "startedAt": "2026-12-30T20:24:43.063Z",
+        "kind": "deep_dive_teams",
+        "league": "epl",
+        "request": {
+          "league": "epl",
+          "leftTeamId": "388",
+          "rightTeamId": "363",
+          "sample": 20
+        },
+        "auth": {
+          "http": 200,
+          "requestId": "00ccf142-8352-41c0-bbd5-92729276b097",
+          "status": "ok"
+        },
+        "status": "MATCH",
+        "api": {
+          "http": 200,
+          "requestId": "9f5e8437-f15b-491e-b8e3-1f66c5fa4a6e",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:43.663Z",
+          "snapshotId": "espn-normalized-v1:913a3279e24006bb37a5545c73d87559a9a59a5240fbfb1cbd69e0d0cb500f49",
+          "reportFingerprint": "1cc7f5a0ef54e4c1c2ea7f532dfbd354ae349dda6d613e1f74d69ff893484159",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "388",
+              "sample": 17,
+              "selected": {
+                "wins": 5,
+                "draws": 1,
+                "losses": 11,
+                "averageScored": 1.0588235294117647,
+                "averageAllowed": 2.176470588235294
+              }
+            },
+            {
+              "id": "363",
+              "sample": 20,
+              "selected": {
+                "wins": 9,
+                "draws": 3,
+                "losses": 8,
+                "averageScored": 1.85,
+                "averageAllowed": 1.7
+              }
+            }
+          ],
+          "headToHeadSample": 1
+        },
+        "mcp": {
+          "http": 200,
+          "requestId": "63498348-5c8f-457c-8c26-54fca7be513a",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:43.386Z",
+          "snapshotId": "espn-normalized-v1:913a3279e24006bb37a5545c73d87559a9a59a5240fbfb1cbd69e0d0cb500f49",
+          "reportFingerprint": "1cc7f5a0ef54e4c1c2ea7f532dfbd354ae349dda6d613e1f74d69ff893484159",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "388",
+              "sample": 17,
+              "selected": {
+                "wins": 5,
+                "draws": 1,
+                "losses": 11,
+                "averageScored": 1.0588235294117647,
+                "averageAllowed": 2.176470588235294
+              }
+            },
+            {
+              "id": "363",
+              "sample": 20,
+              "selected": {
+                "wins": 9,
+                "draws": 3,
+                "losses": 8,
+                "averageScored": 1.85,
+                "averageAllowed": 1.7
+              }
+            }
+          ],
+          "headToHeadSample": 1
+        },
+        "matches": {
+          "teams": true,
+          "snapshot": true,
+          "model": true,
+          "fingerprint": true,
+          "teamStatistics": true,
+          "headToHead": true,
+          "normalizedReport": true
+        },
+        "differingFields": [],
+        "otherDifferingFieldCount": 0,
+        "coverage": "One production request per transport; DATA_CHANGED means different snapshot identities and is inconclusive, not parity success. Partial history stays partial. Not installed ChatGPT acceptance or proof across other inputs."
+      }
+    },
+    {
+      "input": {
+        "kind": "deep_dive_teams",
+        "league": "champions",
+        "leftTeamId": "359",
+        "rightTeamId": "86",
+        "sample": "5"
+      },
+      "result": {
+        "startedAt": "2026-12-30T20:24:49.280Z",
+        "kind": "deep_dive_teams",
+        "league": "champions",
+        "request": {
+          "league": "champions",
+          "leftTeamId": "359",
+          "rightTeamId": "86",
+          "sample": 5
+        },
+        "auth": {
+          "http": 200,
+          "requestId": "c5100c27-1cff-4727-a4b6-07065ed4b0e6",
+          "status": "ok"
+        },
+        "status": "MATCH",
+        "api": {
+          "http": 200,
+          "requestId": "e7eb796c-8429-4730-90b6-627afbcc1586",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:49.543Z",
+          "snapshotId": "espn-normalized-v1:452d812132213d020c11d302201a3ab60753089c0d6d963f43f461e4c5ba4dd4",
+          "reportFingerprint": "dd7928e9c010238c3e255bddb60a5ff6e82b81d594d3b8a77389af101683a9de",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "359",
+              "sample": 5,
+              "selected": {
+                "wins": 2,
+                "draws": 2,
+                "losses": 1,
+                "averageScored": 2,
+                "averageAllowed": 1.6
+              }
+            },
+            {
+              "id": "86",
+              "sample": 5,
+              "selected": {
+                "wins": 5,
+                "draws": 0,
+                "losses": 0,
+                "averageScored": 4,
+                "averageAllowed": 1.8
+              }
+            }
+          ],
+          "headToHeadSample": 1
+        },
+        "mcp": {
+          "http": 200,
+          "requestId": "e8a58963-7981-48fd-aa8b-181b3237b1d9",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:49.447Z",
+          "snapshotId": "espn-normalized-v1:452d812132213d020c11d302201a3ab60753089c0d6d963f43f461e4c5ba4dd4",
+          "reportFingerprint": "dd7928e9c010238c3e255bddb60a5ff6e82b81d594d3b8a77389af101683a9de",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "359",
+              "sample": 5,
+              "selected": {
+                "wins": 2,
+                "draws": 2,
+                "losses": 1,
+                "averageScored": 2,
+                "averageAllowed": 1.6
+              }
+            },
+            {
+              "id": "86",
+              "sample": 5,
+              "selected": {
+                "wins": 5,
+                "draws": 0,
+                "losses": 0,
+                "averageScored": 4,
+                "averageAllowed": 1.8
+              }
+            }
+          ],
+          "headToHeadSample": 1
+        },
+        "matches": {
+          "teams": true,
+          "snapshot": true,
+          "model": true,
+          "fingerprint": true,
+          "teamStatistics": true,
+          "headToHead": true,
+          "normalizedReport": true
+        },
+        "differingFields": [],
+        "otherDifferingFieldCount": 0,
+        "coverage": "One production request per transport; DATA_CHANGED means different snapshot identities and is inconclusive, not parity success. Partial history stays partial. Not installed ChatGPT acceptance or proof across other inputs."
+      }
+    },
+    {
+      "input": {
+        "kind": "deep_dive_teams",
+        "league": "ligue1",
+        "leftTeamId": "160",
+        "rightTeamId": "6851",
+        "sample": "10"
+      },
+      "result": {
+        "startedAt": "2026-12-30T20:24:55.241Z",
+        "kind": "deep_dive_teams",
+        "league": "ligue1",
+        "request": {
+          "league": "ligue1",
+          "leftTeamId": "160",
+          "rightTeamId": "6851",
+          "sample": 10
+        },
+        "auth": {
+          "http": 200,
+          "requestId": "d71e5fa0-84fc-4090-8e13-2417d4c14464",
+          "status": "ok"
+        },
+        "status": "MATCH",
+        "api": {
+          "http": 200,
+          "requestId": "bb086425-ed95-4c74-a783-e910144dd445",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:56.126Z",
+          "snapshotId": "espn-normalized-v1:9fbf350c126b20aaf6f1851cdbe42601f587c3c659a01d0395095bd6e9ca51bb",
+          "reportFingerprint": "d8ec482a49d49a916ef6bb24b6509ff3163cb23f74a66c14788758291dd64dc6",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "160",
+              "sample": 10,
+              "selected": {
+                "wins": 10,
+                "draws": 0,
+                "losses": 0,
+                "averageScored": 2.5,
+                "averageAllowed": 0.6
+              }
+            },
+            {
+              "id": "6851",
+              "sample": 10,
+              "selected": {
+                "wins": 5,
+                "draws": 1,
+                "losses": 4,
+                "averageScored": 1.5,
+                "averageAllowed": 1.1
+              }
+            }
+          ],
+          "headToHeadSample": 3
+        },
+        "mcp": {
+          "http": 200,
+          "requestId": "36f01b6f-edbe-4fec-9ede-4c767f1ce263",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:24:55.719Z",
+          "snapshotId": "espn-normalized-v1:9fbf350c126b20aaf6f1851cdbe42601f587c3c659a01d0395095bd6e9ca51bb",
+          "reportFingerprint": "d8ec482a49d49a916ef6bb24b6509ff3163cb23f74a66c14788758291dd64dc6",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "160",
+              "sample": 10,
+              "selected": {
+                "wins": 10,
+                "draws": 0,
+                "losses": 0,
+                "averageScored": 2.5,
+                "averageAllowed": 0.6
+              }
+            },
+            {
+              "id": "6851",
+              "sample": 10,
+              "selected": {
+                "wins": 5,
+                "draws": 1,
+                "losses": 4,
+                "averageScored": 1.5,
+                "averageAllowed": 1.1
+              }
+            }
+          ],
+          "headToHeadSample": 3
+        },
+        "matches": {
+          "teams": true,
+          "snapshot": true,
+          "model": true,
+          "fingerprint": true,
+          "teamStatistics": true,
+          "headToHead": true,
+          "normalizedReport": true
+        },
+        "differingFields": [],
+        "otherDifferingFieldCount": 0,
+        "coverage": "One production request per transport; DATA_CHANGED means different snapshot identities and is inconclusive, not parity success. Partial history stays partial. Not installed ChatGPT acceptance or proof across other inputs."
+      }
+    },
+    {
+      "input": {
+        "kind": "deep_dive_teams",
+        "league": "ligamx",
+        "leftTeamId": "219",
+        "rightTeamId": "218",
+        "sample": "20"
+      },
+      "result": {
+        "startedAt": "2026-12-30T20:25:01.864Z",
+        "kind": "deep_dive_teams",
+        "league": "ligamx",
+        "request": {
+          "league": "ligamx",
+          "leftTeamId": "219",
+          "rightTeamId": "218",
+          "sample": 20
+        },
+        "auth": {
+          "http": 200,
+          "requestId": "6257918a-e90c-4692-9525-c697b15c491c",
+          "status": "ok"
+        },
+        "status": "MATCH",
+        "api": {
+          "http": 200,
+          "requestId": "4f26a252-6518-4452-8902-7804fe2a0981",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:25:02.233Z",
+          "snapshotId": "espn-normalized-v1:5c9cf169bf27fba0ae77738dadc8a387b933b4eafbf02b4966dcc3e4a737b49a",
+          "reportFingerprint": "5f607d3775f4fe2be4ef8063ec70a7c2a963726a30ddea47b1335d52af26396d",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "219",
+              "sample": 20,
+              "selected": {
+                "wins": 10,
+                "draws": 7,
+                "losses": 3,
+                "averageScored": 1.7,
+                "averageAllowed": 0.95
+              }
+            },
+            {
+              "id": "218",
+              "sample": 20,
+              "selected": {
+                "wins": 11,
+                "draws": 3,
+                "losses": 6,
+                "averageScored": 2.1,
+                "averageAllowed": 1.4
+              }
+            }
+          ],
+          "headToHeadSample": 9
+        },
+        "mcp": {
+          "http": 200,
+          "requestId": "30ce8921-3b89-4cbd-83ef-6c14a775beda",
+          "status": "ok",
+          "source": "ESPN",
+          "fetchedAt": "2026-12-30T20:25:02.083Z",
+          "snapshotId": "espn-normalized-v1:5c9cf169bf27fba0ae77738dadc8a387b933b4eafbf02b4966dcc3e4a737b49a",
+          "reportFingerprint": "5f607d3775f4fe2be4ef8063ec70a7c2a963726a30ddea47b1335d52af26396d",
+          "modelVersion": "historical-lean-v1",
+          "historyPartial": false,
+          "coverage": "partial",
+          "teams": [
+            {
+              "id": "219",
+              "sample": 20,
+              "selected": {
+                "wins": 10,
+                "draws": 7,
+                "losses": 3,
+                "averageScored": 1.7,
+                "averageAllowed": 0.95
+              }
+            },
+            {
+              "id": "218",
+              "sample": 20,
+              "selected": {
+                "wins": 11,
+                "draws": 3,
+                "losses": 6,
+                "averageScored": 2.1,
+                "averageAllowed": 1.4
+              }
+            }
+          ],
+          "headToHeadSample": 9
+        },
+        "matches": {
+          "teams": true,
+          "snapshot": true,
+          "model": true,
+          "fingerprint": true,
+          "teamStatistics": true,
+          "headToHead": true,
+          "normalizedReport": true
+        },
+        "differingFields": [],
+        "otherDifferingFieldCount": 0,
+        "coverage": "One production request per transport; DATA_CHANGED means different snapshot identities and is inconclusive, not parity success. Partial history stays partial. Not installed ChatGPT acceptance or proof across other inputs."
+      }
+    }
+  ],
+  "mlbConfirmation": {
+    "startedAt": "2026-12-30T20:25:36.946Z",
+    "kind": "analyze_matchup",
+    "league": "mlb",
+    "request": {
+      "league": "mlb",
+      "eventId": "401897386"
+    },
+    "auth": {
+      "http": 200,
+      "requestId": "618d6f0c-ef2d-46d5-a6f3-58a5eee677f5",
+      "status": "ok"
+    },
+    "status": "MATCH",
+    "api": {
+      "http": 200,
+      "requestId": "7d8766be-43fe-4f74-9122-636abf5dd5ff",
+      "status": "ok",
+      "source": "ESPN",
+      "fetchedAt": "2026-12-30T20:25:37.655Z",
+      "snapshotId": "espn-normalized-v1:f09d6591aae7847fd33adbf9748fb459b6c44da6b707cbd79e8140436a507169",
+      "reportFingerprint": null,
+      "modelVersion": null,
+      "historyPartial": false,
+      "coverage": null,
+      "teams": [
+        {
+          "id": "10",
+          "sample": 5
+        },
+        {
+          "id": "19",
+          "sample": 5
+        }
+      ],
+      "headToHeadSample": 4
+    },
+    "mcp": {
+      "http": 200,
+      "requestId": "0ebf0352-0f6b-4b26-8b61-44e02727539d",
+      "status": "ok",
+      "source": "ESPN",
+      "fetchedAt": "2026-12-30T20:25:37.245Z",
+      "snapshotId": "espn-normalized-v1:f09d6591aae7847fd33adbf9748fb459b6c44da6b707cbd79e8140436a507169",
+      "reportFingerprint": null,
+      "modelVersion": null,
+      "historyPartial": false,
+      "coverage": null,
+      "teams": [
+        {
+          "id": "10",
+          "sample": 5
+        },
+        {
+          "id": "19",
+          "sample": 5
+        }
+      ],
+      "headToHeadSample": 4
+    },
+    "matches": {
+      "teams": true,
+      "snapshot": true,
+      "model": null,
+      "fingerprint": null,
+      "teamStatistics": true,
+      "headToHead": true,
+      "normalizedReport": true
+    },
+    "differingFields": [],
+    "otherDifferingFieldCount": 0,
+    "coverage": "One production request per transport; DATA_CHANGED means different snapshot identities and is inconclusive, not parity success. Partial history stays partial. Not installed ChatGPT acceptance or proof across other inputs."
+  },
+  "installedConnector": [
+    {
+      "name": "NBA standard",
+      "isError": false,
+      "fields": [
+        "source",
+        "snapshotId",
+        "fetchedAt",
+        "teams",
+        "headToHead",
+        "historyPartial"
+      ],
+      "snapshotId": "espn-normalized-v1:f69fcf59febef9d09a3eec0b50a1baa3264e3cca634537c0607aa4eb044869aa",
+      "fetchedAt": "2026-12-30T20:26:28.368Z",
+      "snapshotMatch": true,
+      "fpMatches": true
+    },
+    {
+      "name": "WNBA team",
+      "isError": false,
+      "fields": [
+        "schemaVersion",
+        "reportType",
+        "coverage",
+        "source",
+        "snapshotId",
+        "fetchedAt",
+        "eventId",
+        "league",
+        "eventDate",
+        "historyPartial",
+        "requestedSample",
+        "teams",
+        "headToHead",
+        "charts",
+        "assessment",
+        "missing",
+        "notes",
+        "reportFingerprint",
+        "modelVersion"
+      ],
+      "snapshotId": "espn-normalized-v1:a6252962e853cc92eb70b6ed663aa88b03440cf42fcb6535f601c5eddffbd384",
+      "reportFingerprint": "5dac9ffc09bc97591b4e8b97175b0fca3c6b825fa45624aa1663641ae2655aed",
+      "fetchedAt": "2026-12-30T20:26:34.456Z",
+      "snapshotMatch": true,
+      "fpMatches": true
+    },
+    {
+      "name": "NCAAM standard",
+      "isError": false,
+      "fields": [
+        "source",
+        "snapshotId",
+        "fetchedAt",
+        "teams",
+        "headToHead",
+        "historyPartial"
+      ],
+      "snapshotId": "espn-normalized-v1:b4441c5783550f42266ec29a4b77ce63a1d1163a424b5881d8ddaa26c3a13936",
+      "fetchedAt": "2026-12-30T20:26:39.154Z",
+      "snapshotMatch": true,
+      "fpMatches": true
+    }
+  ],
+  "remainingRun": [
+    {
+      "league": "nba",
+      "kind": "deep_dive_matchup",
+      "eventId": "401910207",
+      "startedAt": "2026-12-30T20:27:35.107Z",
+      "status": "MATCH",
+      "apiHttp": 200,
+      "mcpHttp": 200,
+      "evidence": "Emitted status summary; raw provider result not retained after early termination."
+    },
+    {
+      "league": "nfl",
+      "kind": "deep_dive_matchup",
+      "eventId": "401873146",
+      "startedAt": "2026-12-30T20:27:41.696Z",
+      "status": "MATCH",
+      "apiHttp": 200,
+      "mcpHttp": 200,
+      "evidence": "Emitted status summary; raw provider result not retained after early termination."
+    },
+    {
+      "league": "nhl",
+      "kind": "deep_dive_matchup",
+      "eventId": "401893012",
+      "startedAt": "2026-12-30T20:27:48.067Z",
+      "status": "MATCH",
+      "apiHttp": 200,
+      "mcpHttp": 200,
+      "evidence": "Emitted status summary; raw provider result not retained after early termination."
+    },
+    {
+      "league": "mlb",
+      "kind": "deep_dive_matchup",
+      "eventId": "401897386",
+      "startedAt": "2026-12-30T20:27:55.981Z",
+      "status": "MATCH",
+      "apiHttp": 200,
+      "mcpHttp": 200,
+      "evidence": "Emitted status summary; raw provider result not retained after early termination."
+    },
+    {
+      "league": "wnba",
+      "kind": "deep_dive_matchup",
+      "eventId": "401857080",
+      "startedAt": "2026-12-30T20:28:02.246Z",
+      "status": "MATCH",
+      "apiHttp": 200,
+      "mcpHttp": 200,
+      "evidence": "Emitted status summary; raw provider result not retained after early termination."
+    },
+    {
+      "league": "ncaaf",
+      "kind": "deep_dive_matchup",
+      "eventId": "401874423",
+      "startedAt": "2026-12-30T20:28:08.798Z",
+      "status": "MATCH",
+      "apiHttp": 200,
+      "mcpHttp": 200,
+      "evidence": "Emitted status summary; raw provider result not retained after early termination."
+    },
+    {
+      "league": "ncaam",
+      "kind": "deep_dive_matchup",
+      "eventId": "401909692",
+      "startedAt": "2026-12-30T20:28:15.159Z",
+      "status": "MATCH",
+      "apiHttp": 200,
+      "mcpHttp": 200,
+      "evidence": "Emitted status summary; raw provider result not retained after early termination."
+    },
+    {
+      "league": "ncaav",
+      "kind": "deep_dive_matchup",
+      "eventId": "401933362",
+      "startedAt": "2026-12-30T20:28:21.506Z",
+      "status": "MATCH",
+      "apiHttp": 200,
+      "mcpHttp": 200,
+      "evidence": "Emitted status summary; raw provider result not retained after early termination."
+    },
+    {
+      "league": "epl",
+      "kind": "deep_dive_matchup",
+      "eventId": "401878736",
+      "startedAt": "2026-12-30T20:28:27.742Z",
+      "status": "MATCH",
+      "apiHttp": 200,
+      "mcpHttp": 200,
+      "evidence": "Emitted status summary; raw provider result not retained after early termination."
+    },
+    {
+      "league": "champions",
+      "kind": "deep_dive_matchup",
+      "eventId": "401915367",
+      "startedAt": "2026-12-30T20:28:33.960Z",
+      "status": "UNAVAILABLE",
+      "apiHttp": 503,
+      "mcpHttp": 200,
+      "evidence": "Emitted status summary; raw provider result not retained after early termination."
+    },
+    {
+      "league": "seriea",
+      "kind": "deep_dive_matchup",
+      "eventId": "401874836",
+      "startedAt": "2026-12-30T20:28:40.124Z",
+      "status": "UNAVAILABLE",
+      "apiHttp": null,
+      "mcpHttp": 503,
+      "evidence": "Emitted status summary; raw provider result not retained after early termination."
+    },
+    {
+      "league": "laliga",
+      "kind": "deep_dive_matchup",
+      "eventId": "401882764",
+      "startedAt": "2026-12-30T20:28:46.195Z",
+      "status": "UNAVAILABLE",
+      "apiHttp": null,
+      "mcpHttp": 503,
+      "evidence": "Emitted status summary; raw provider result not retained after early termination."
+    }
+  ],
+  "interrupted": true,
+  "notRun": [
+    {
+      "kind": "deep_dive_matchup",
+      "leagues": [
+        "bundesliga",
+        "ligue1",
+        "ligamx",
+        "mls"
+      ]
+    },
+    {
+      "kind": "deep_dive_teams",
+      "leagues": [
+        "nba",
+        "nfl",
+        "mlb",
+        "ncaam",
+        "seriea",
+        "laliga",
+        "bundesliga",
+        "mls"
+      ]
+    },
+    {
+      "kind": "analyze_matchup",
+      "leagues": [
+        "nfl",
+        "ncaav"
+      ]
+    }
+  ],
+  "cpuExceptionLogs": [
+    {
+      "timestamp": "2026-12-30T20:28:46.471Z",
+      "message": "Worker exceeded CPU time limit.",
+      "version": "53ffb26a-1b13-42a3-ab71-96f4e508a47b",
+      "path": "/mcp",
+      "method": "POST"
+    },
+    {
+      "timestamp": "2026-12-30T20:28:40.462Z",
+      "message": "Worker exceeded CPU time limit.",
+      "version": "53ffb26a-1b13-42a3-ab71-96f4e508a47b",
+      "path": "/mcp",
+      "method": "POST"
+    },
+    {
+      "timestamp": "2026-12-30T20:28:34.539Z",
+      "message": "Worker exceeded CPU time limit.",
+      "version": "53ffb26a-1b13-42a3-ab71-96f4e508a47b",
+      "path": "/api/games/deep-dive",
+      "method": "GET"
+    }
+  ],
+  "graphQLAggregate": {
+    "unit": "microseconds",
+    "adaptiveSampling": true,
+    "windows": [
+      {
+        "name": "original",
+        "start": "2026-12-28T19:36:55Z",
+        "end": "2026-12-28T19:43:10Z",
+        "rows": [
+          {
+            "dimensions": {
+              "status": "scriptThrewException"
+            },
+            "quantiles": {
+              "cpuTimeP50": 54,
+              "cpuTimeP95": 81,
+              "cpuTimeP99": 81,
+              "gcTimeUsP50": 0,
+              "gcTimeUsP99": 0,
+              "wallTimeP50": 182,
+              "wallTimeP99": 461
+            },
+            "sum": {
+              "errors": 2,
+              "requests": 2
+            }
+          },
+          {
+            "dimensions": {
+              "status": "exceededResources"
+            },
+            "quantiles": {
+              "cpuTimeP50": 19028,
+              "cpuTimeP95": 677902,
+              "cpuTimeP99": 677902,
+              "gcTimeUsP50": 2438,
+              "gcTimeUsP99": 140121,
+              "wallTimeP50": 176825,
+              "wallTimeP99": 2909485
+            },
+            "sum": {
+              "errors": 15,
+              "requests": 15
+            }
+          },
+          {
+            "dimensions": {
+              "status": "success"
+            },
+            "quantiles": {
+              "cpuTimeP50": 29473,
+              "cpuTimeP95": 338909,
+              "cpuTimeP99": 669637,
+              "gcTimeUsP50": 2253,
+              "gcTimeUsP99": 117277,
+              "wallTimeP50": 202446,
+              "wallTimeP99": 2711903
+            },
+            "sum": {
+              "errors": 0,
+              "requests": 103
+            }
+          }
+        ],
+        "errors": null
+      },
+      {
+        "name": "postCronBeforeRepeat",
+        "start": "2026-12-28T19:54:20Z",
+        "end": "2026-12-30T20:23:35Z",
+        "rows": [
+          {
+            "dimensions": {
+              "status": "scriptThrewException"
+            },
+            "quantiles": {
+              "cpuTimeP50": 65,
+              "cpuTimeP95": 255,
+              "cpuTimeP99": 255,
+              "gcTimeUsP50": 0,
+              "gcTimeUsP99": 0,
+              "wallTimeP50": 217,
+              "wallTimeP99": 724
+            },
+            "sum": {
+              "errors": 2,
+              "requests": 2
+            }
+          },
+          {
+            "dimensions": {
+              "status": "success"
+            },
+            "quantiles": {
+              "cpuTimeP50": 3020,
+              "cpuTimeP95": 139824,
+              "cpuTimeP99": 272487,
+              "gcTimeUsP50": 0,
+              "gcTimeUsP99": 49665,
+              "wallTimeP50": 37950,
+              "wallTimeP99": 2811213
+            },
+            "sum": {
+              "errors": 0,
+              "requests": 184
+            }
+          }
+        ],
+        "errors": null
+      },
+      {
+        "name": "currentValidation",
+        "start": "2026-12-30T20:23:35Z",
+        "end": "2026-12-30T20:29:15Z",
+        "rows": [
+          {
+            "dimensions": {
+              "status": "exceededResources"
+            },
+            "quantiles": {
+              "cpuTimeP50": 18950,
+              "cpuTimeP95": 37901,
+              "cpuTimeP99": 37901,
+              "gcTimeUsP50": 3893,
+              "gcTimeUsP99": 5092,
+              "wallTimeP50": 275175,
+              "wallTimeP99": 347895
+            },
+            "sum": {
+              "errors": 3,
+              "requests": 3
+            }
+          },
+          {
+            "dimensions": {
+              "status": "success"
+            },
+            "quantiles": {
+              "cpuTimeP50": 33325,
+              "cpuTimeP95": 202766,
+              "cpuTimeP99": 302867,
+              "gcTimeUsP50": 3143,
+              "gcTimeUsP99": 75573,
+              "wallTimeP50": 224562,
+              "wallTimeP99": 618975
+            },
+            "sum": {
+              "errors": 0,
+              "requests": 88
+            }
+          }
+        ],
+        "errors": null
+      },
+      {
+        "name": "recurrence",
+        "start": "2026-12-30T20:28:32Z",
+        "end": "2026-12-30T20:29:15Z",
+        "rows": [
+          {
+            "dimensions": {
+              "status": "exceededResources"
+            },
+            "quantiles": {
+              "cpuTimeP50": 18950,
+              "cpuTimeP95": 37901,
+              "cpuTimeP99": 37901,
+              "gcTimeUsP50": 3893,
+              "gcTimeUsP99": 5092,
+              "wallTimeP50": 275175,
+              "wallTimeP99": 347895
+            },
+            "sum": {
+              "errors": 3,
+              "requests": 3
+            }
+          },
+          {
+            "dimensions": {
+              "status": "success"
+            },
+            "quantiles": {
+              "cpuTimeP50": 1600,
+              "cpuTimeP95": 28273,
+              "cpuTimeP99": 28273,
+              "gcTimeUsP50": 0,
+              "gcTimeUsP99": 2845,
+              "wallTimeP50": 2074,
+              "wallTimeP99": 385303
+            },
+            "sum": {
+              "errors": 0,
+              "requests": 4
+            }
+          }
+        ],
+        "errors": null
+      }
+    ]
+  },
+  "provider403": {
+    "occurredAt": "2026-12-30T20:20:12.900Z",
+    "requestId": "38692be3-cda4-4477-99ab-df2c5399929a",
+    "provider": "ESPN",
+    "status": 403,
+    "tool": "analyze_matchup",
+    "eventId": "401909692",
+    "rest": "not_run",
+    "oauth": 200,
+    "mcpHTTP": 200,
+    "mcpStatus": "tool_error"
+  },
+  "profile": {
+    "format": "pprof",
+    "bytes": 101,
+    "durationNs": 4999993000,
+    "periodNs": 1000000,
+    "sampleStack": [
+      "(idle)",
+      "(root)"
+    ],
+    "sampleCpuNs": 1000000,
+    "hotspot": "unavailable"
+  },
+  "offlineBenchmark": {
+    "node": "v24.24.0",
+    "iterations": 7,
+    "scope": "synthetic offline process CPU; not production CPU entitlement or a capacity threshold",
+    "results": [
+      {
+        "case": "standard-ncaam",
+        "variants": [
+          {
+            "variant": "compact",
+            "calls": 7,
+            "bytes": 78785,
+            "largestResponseBytes": 19532,
+            "forbidden": 0,
+            "cpuMs": {
+              "min": 1.075,
+              "median": 2.234,
+              "max": 6.161
+            },
+            "wallMs": {
+              "min": 1.095,
+              "median": 1.692,
+              "max": 2.853
+            },
+            "snapshotId": "espn-normalized-v1:eaa12b2c1c8300fbaf2e5e391278898dde4e5aa03ef1527404bf9796e8cfae80",
+            "reportFingerprint": null
+          },
+          {
+            "variant": "padded",
+            "calls": 7,
+            "bytes": 5366788,
+            "largestResponseBytes": 1326220,
+            "forbidden": 0,
+            "cpuMs": {
+              "min": 21.476,
+              "median": 46.919,
+              "max": 73.45
+            },
+            "wallMs": {
+              "min": 21.34,
+              "median": 31.68,
+              "max": 72.968
+            },
+            "snapshotId": "espn-normalized-v1:eaa12b2c1c8300fbaf2e5e391278898dde4e5aa03ef1527404bf9796e8cfae80",
+            "reportFingerprint": null
+          }
+        ]
+      },
+      {
+        "case": "event-champions",
+        "variants": [
+          {
+            "variant": "compact",
+            "calls": 6,
+            "bytes": 78624,
+            "largestResponseBytes": 19532,
+            "forbidden": 0,
+            "cpuMs": {
+              "min": 1.389,
+              "median": 1.879,
+              "max": 3.573
+            },
+            "wallMs": {
+              "min": 1.411,
+              "median": 1.648,
+              "max": 2.546
+            },
+            "snapshotId": "espn-normalized-v1:22d15f74c767c4deb2896776ccfe916251c6717511ee5070331008bf222d88ae",
+            "reportFingerprint": "d7b1eb1f8e21cc24d7913e90422b826d7d16c0de908be8d27517432468e7d866"
+          },
+          {
+            "variant": "padded",
+            "calls": 6,
+            "bytes": 5366627,
+            "largestResponseBytes": 1326220,
+            "forbidden": 0,
+            "cpuMs": {
+              "min": 22.662,
+              "median": 31.402,
+              "max": 61.296
+            },
+            "wallMs": {
+              "min": 20.263,
+              "median": 23.939,
+              "max": 44.749
+            },
+            "snapshotId": "espn-normalized-v1:22d15f74c767c4deb2896776ccfe916251c6717511ee5070331008bf222d88ae",
+            "reportFingerprint": "d7b1eb1f8e21cc24d7913e90422b826d7d16c0de908be8d27517432468e7d866"
+          }
+        ]
+      },
+      {
+        "case": "team-epl",
+        "variants": [
+          {
+            "variant": "compact",
+            "calls": 10,
+            "bytes": 117650,
+            "largestResponseBytes": 19532,
+            "forbidden": 0,
+            "cpuMs": {
+              "min": 1.78,
+              "median": 3.411,
+              "max": 4.019
+            },
+            "wallMs": {
+              "min": 1.81,
+              "median": 2.407,
+              "max": 3.535
+            },
+            "snapshotId": "espn-normalized-v1:6389cabdb10317cfa5aa88ca81448c1dc326561fb97ba65080c097575686798a",
+            "reportFingerprint": "a1af30a74b2b43fee3454d8009b42cef7293312579d2257fdc90ec5064e177e0"
+          },
+          {
+            "variant": "padded",
+            "calls": 10,
+            "bytes": 8080280,
+            "largestResponseBytes": 1326220,
+            "forbidden": 0,
+            "cpuMs": {
+              "min": 36.506,
+              "median": 50.534,
+              "max": 90.198
+            },
+            "wallMs": {
+              "min": 33.181,
+              "median": 44.754,
+              "max": 66.6
+            },
+            "snapshotId": "espn-normalized-v1:6389cabdb10317cfa5aa88ca81448c1dc326561fb97ba65080c097575686798a",
+            "reportFingerprint": "a1af30a74b2b43fee3454d8009b42cef7293312579d2257fdc90ec5064e177e0"
+          }
+        ]
+      }
+    ]
+  },
+  "localProfile": {
+    "samples": 1827,
+    "parseLineTicks": 850,
+    "source": "apps/sports-mcp-core/espn-service.ts:120",
+    "scope": "synthetic local profile before strengthening report equality assertions; not production profile"
+  },
+  "limitations": "Historical matrix unchanged; no account entitlement or actual production code hotspot established. No new live configuration or runtime patch."
+}
