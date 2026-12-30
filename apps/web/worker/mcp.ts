@@ -8,7 +8,7 @@ import { tools as moneyPuckTools } from '../../moneypuck-mcp/index.ts';
 // Authenticated read-only sports data. Never proxy caller-supplied URLs, credentials or headers.
 import { espnLeagues as leagues, readEspn, readLimited } from '../../sports-mcp-core/espn-service.ts';
 import { scanMarketQuotes, scanLeagues } from './market-scan.ts';
-import { traceId, recordRpc, recordProvider } from './diagnostics.ts';
+import { traceId, recordRpc, recordProvider, createAnalysisPayloadProbe } from './diagnostics.ts';
 import { toolAction, limitAction, type RateLimitBindings } from './rate-limit.ts';
 import { readMoneyPuckRpc, type MoneyPuckService } from './moneypuck.ts';
 const league = { type: 'string', enum: Object.keys(leagues), description: 'ESPN league identifier' };
@@ -42,6 +42,7 @@ const tools = [
 // requires the configured private service binding and explicit enable flag.
 export type MoneyPuckGateway = UFCStatsAutoEnv & RateLimitBindings & {
  DEEP_DIVE_ACCESS?: string;
+ ANALYSIS_PAYLOAD_DIAGNOSTICS?: string;
  MONEYPUCK_MCP?: MoneyPuckService;
  MONEYPUCK_GATEWAY_ACCESS?: string;
 };
@@ -90,7 +91,8 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
     const started=Date.now();
     try {
       const signal=AbortSignal.timeout(90_000);
-      const report=compare?await getTeamDeepDive(args.league as EspnDeepDiveSport,args.leftTeamId as string,args.rightTeamId as string,args.sample as number,signal,fetcher):await getDeepDive(args.league as EspnDeepDiveSport,args.eventId as string,signal,fetcher);
+      const probe=createAnalysisPayloadProbe(env.ANALYSIS_PAYLOAD_DIAGNOSTICS,correlationId);
+      const report=compare?await getTeamDeepDive(args.league as EspnDeepDiveSport,args.leftTeamId as string,args.rightTeamId as string,args.sample as number,signal,fetcher,probe):await getDeepDive(args.league as EspnDeepDiveSport,args.eventId as string,signal,fetcher,probe);
       recordProvider(correlationId,'espn','deep_dive','ok',started,{snapshotAt:report.fetchedAt,modelVersion:report.modelVersion,partial:report.coverage==='partial',httpStatus:200});
       return result(report);
     } catch(error){
@@ -100,7 +102,7 @@ async function call(name: string, args: Record<string, unknown>, fetcher: typeof
     }
   }
   if (name === 'analyze_matchup') {
-    const response = await analyzeMatchup(args.league,args.eventId,AbortSignal.timeout(90_000),correlationId,fetcher);
+    const response = await analyzeMatchup(args.league,args.eventId,AbortSignal.timeout(90_000),correlationId,fetcher,env.ANALYSIS_PAYLOAD_DIAGNOSTICS);
     return result(response.value,response.status !== 200);
   }
   if (name === 'scan_markets') {
