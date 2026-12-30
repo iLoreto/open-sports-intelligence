@@ -1,0 +1,3455 @@
+{
+  "schemaVersion": 1,
+  "issue": 117,
+  "date": "2026-12-28",
+  "baseline": {
+    "mainSha": "23d1d3c92bdca08f0041bb29d8229ed6ccfdb348",
+    "checkedAt": "2026-12-28T19:44:35.895Z",
+    "activeDeploymentId": "d04f1381-6a08-46d0-ab5d-cc4d62b5b7c8",
+    "activeWorkerVersion": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60",
+    "trafficPercent": 100,
+    "buildUuid": "79402061-b01b-4d58-b14a-a358e2537131",
+    "buildOutcome": "success",
+    "buildBranch": "main",
+    "buildCommit": "23d1d3c92bdca08f0041bb29d8229ed6ccfdb348",
+    "mainCi": [
+      {
+        "id": 52018651172,
+        "name": "Build web",
+        "conclusion": "success"
+      },
+      {
+        "id": 52018651187,
+        "name": "Production NBA smoke test",
+        "conclusion": "success"
+      }
+    ],
+    "usageModel": "standard",
+    "explicitCpuLimit": null,
+    "accountPlan": "not verified; billing read scope unavailable"
+  },
+  "catalog": [
+    {
+      "league": "nba",
+      "eventId": "401910207",
+      "leftTeamId": "28",
+      "rightTeamId": "3",
+      "teams": "Toronto Raptors / New Orleans Pelicans",
+      "date": "20261228",
+      "statusAtDiscovery": "scheduled",
+      "discovery": "installed Sports Radar get_scoreboard",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261228&limit=100"
+    },
+    {
+      "league": "nfl",
+      "eventId": "401873146",
+      "leftTeamId": "1",
+      "rightTeamId": "27",
+      "teams": "Atlanta Falcons / Tampa Bay Buccaneers",
+      "date": "20261227",
+      "statusAtDiscovery": "completed",
+      "discovery": "installed Sports Radar get_scoreboard",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261227&limit=100"
+    },
+    {
+      "league": "nhl",
+      "eventId": "401893012",
+      "leftTeamId": "30",
+      "rightTeamId": "37",
+      "teams": "Minnesota Wild / Vegas Golden Knights",
+      "date": "20261228",
+      "statusAtDiscovery": "live at discovery",
+      "discovery": "installed Sports Radar get_scoreboard",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261228&limit=100"
+    },
+    {
+      "league": "mlb",
+      "eventId": "401897386",
+      "leftTeamId": "10",
+      "rightTeamId": "19",
+      "teams": "New York Yankees / Los Angeles Dodgers",
+      "date": "20260719",
+      "statusAtDiscovery": "completed",
+      "discovery": "installed Sports Radar get_scoreboard",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard?dates=20260719&limit=100"
+    },
+    {
+      "league": "wnba",
+      "eventId": "401857080",
+      "leftTeamId": "3",
+      "rightTeamId": "6",
+      "teams": "Dallas Wings / Los Angeles Sparks",
+      "date": "20260719",
+      "statusAtDiscovery": "completed",
+      "discovery": "installed Sports Radar get_scoreboard",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=20260719&limit=100"
+    },
+    {
+      "league": "ncaaf",
+      "eventId": "401874423",
+      "leftTeamId": "259",
+      "rightTeamId": "349",
+      "teams": "Virginia Tech / Army",
+      "date": "20261228",
+      "statusAtDiscovery": "live at discovery",
+      "discovery": "direct ESPN JSON",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261228&limit=100"
+    },
+    {
+      "league": "ncaam",
+      "eventId": "401909692",
+      "leftTeamId": "2641",
+      "rightTeamId": "150",
+      "teams": "Texas Tech / Duke",
+      "date": "20261221",
+      "statusAtDiscovery": "completed",
+      "discovery": "direct ESPN JSON",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261221&limit=100"
+    },
+    {
+      "league": "ncaav",
+      "eventId": "401933362",
+      "leftTeamId": "221",
+      "rightTeamId": "97",
+      "teams": "Pittsburgh / Louisville",
+      "date": "20261220",
+      "statusAtDiscovery": "completed",
+      "discovery": "direct ESPN JSON",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/volleyball/womens-college-volleyball/scoreboard?dates=20261220&limit=100"
+    },
+    {
+      "league": "epl",
+      "eventId": "401878736",
+      "leftTeamId": "388",
+      "rightTeamId": "363",
+      "teams": "Coventry City / Chelsea",
+      "date": "20261227",
+      "statusAtDiscovery": "completed",
+      "discovery": "installed Sports Radar get_scoreboard",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261227&limit=100"
+    },
+    {
+      "league": "champions",
+      "eventId": "401915367",
+      "leftTeamId": "359",
+      "rightTeamId": "86",
+      "teams": "Arsenal / Real Madrid",
+      "date": "20261209",
+      "statusAtDiscovery": "completed",
+      "discovery": "installed Sports Radar get_scoreboard",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261209&limit=100"
+    },
+    {
+      "league": "seriea",
+      "eventId": "401874836",
+      "leftTeamId": "109",
+      "rightTeamId": "107",
+      "teams": "Fiorentina / Bologna",
+      "date": "20261220",
+      "statusAtDiscovery": "completed",
+      "discovery": "installed Sports Radar get_scoreboard",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard?dates=20261220&limit=100"
+    },
+    {
+      "league": "laliga",
+      "eventId": "401882764",
+      "leftTeamId": "85",
+      "rightTeamId": "1068",
+      "teams": "Celta Vigo / Atlético Madrid",
+      "date": "20261220",
+      "statusAtDiscovery": "completed",
+      "discovery": "installed Sports Radar get_scoreboard",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261220&limit=100"
+    },
+    {
+      "league": "bundesliga",
+      "eventId": "401884700",
+      "leftTeamId": "132",
+      "rightTeamId": "137",
+      "teams": "Bayern Munich / Werder Bremen",
+      "date": "20261218",
+      "statusAtDiscovery": "completed",
+      "discovery": "direct ESPN JSON",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261218&limit=100"
+    },
+    {
+      "league": "ligue1",
+      "eventId": "401876370",
+      "leftTeamId": "160",
+      "rightTeamId": "6851",
+      "teams": "Paris Saint-Germain / Paris FC",
+      "date": "20261212",
+      "statusAtDiscovery": "completed",
+      "discovery": "direct ESPN JSON",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261212&limit=100"
+    },
+    {
+      "league": "ligamx",
+      "eventId": "401938872",
+      "leftTeamId": "219",
+      "rightTeamId": "218",
+      "teams": "Guadalajara / Cruz Azul",
+      "date": "20261213",
+      "statusAtDiscovery": "completed (penalties)",
+      "discovery": "direct ESPN JSON",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/mex.1/scoreboard?dates=20261213&limit=100"
+    },
+    {
+      "league": "mls",
+      "eventId": "401938809",
+      "leftTeamId": "9727",
+      "rightTeamId": "189",
+      "teams": "Vancouver Whitecaps / New England Revolution",
+      "date": "20261218",
+      "statusAtDiscovery": "completed",
+      "discovery": "direct ESPN JSON",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/scoreboard?dates=20261218&limit=100"
+    }
+  ],
+  "counts": {
+    "deep_dive_teams": {
+      "MATCH": 8,
+      "UNAVAILABLE": 8
+    },
+    "deep_dive_matchup": {
+      "MATCH": 16,
+      "UNAVAILABLE": 0
+    },
+    "analyze_matchup": {
+      "MATCH": 2,
+      "UNAVAILABLE": 6
+    }
+  },
+  "pairs": [
+    {
+      "request": {
+        "league": "mlb",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "19",
+        "rightTeamId": "10",
+        "sample": "5"
+      },
+      "startedAt": "2026-12-28T19:37:00.988Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "eaa4bbde-fe08-4e51-b5e8-45025ba99408",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:37:02.120Z",
+        "snapshotId": "espn-normalized-v1:61fe03decabc5dbe87f84380f1b00312353e2bc8a7910a7047fc12848dd2e0f3",
+        "reportFingerprint": "609e58cefa304304bc776c1f104c83f6cc1d55cd1e116b9fb0e60c1dfbd3afad",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "19",
+            "sample": 5,
+            "selected": {
+              "wins": 3,
+              "draws": 0,
+              "losses": 2,
+              "averageScored": 2.8,
+              "averageAllowed": 2.6
+            }
+          },
+          {
+            "id": "10",
+            "sample": 5,
+            "selected": {
+              "wins": 3,
+              "draws": 0,
+              "losses": 2,
+              "averageScored": 4.8,
+              "averageAllowed": 5
+            }
+          }
+        ],
+        "headToHeadSample": 6
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "a2a63e8c-6a8d-47b6-bd24-d691b6ca9450",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:37:01.460Z",
+        "snapshotId": "espn-normalized-v1:61fe03decabc5dbe87f84380f1b00312353e2bc8a7910a7047fc12848dd2e0f3",
+        "reportFingerprint": "609e58cefa304304bc776c1f104c83f6cc1d55cd1e116b9fb0e60c1dfbd3afad",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "19",
+            "sample": 5,
+            "selected": {
+              "wins": 3,
+              "draws": 0,
+              "losses": 2,
+              "averageScored": 2.8,
+              "averageAllowed": 2.6
+            }
+          },
+          {
+            "id": "10",
+            "sample": 5,
+            "selected": {
+              "wins": 3,
+              "draws": 0,
+              "losses": 2,
+              "averageScored": 4.8,
+              "averageAllowed": 5
+            }
+          }
+        ],
+        "headToHeadSample": 6
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "ncaam",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "150",
+        "rightTeamId": "153",
+        "sample": "5"
+      },
+      "startedAt": "2026-12-28T19:37:03.334Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "660625b3-b79c-40d1-a464-d03a2596a525",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:37:04.155Z",
+        "snapshotId": "espn-normalized-v1:81638e7642df95a967838b458d7aad9ccac903bc81569dc1f5b7c2a47560e3ba",
+        "reportFingerprint": "dcc5a910cd92dfaf5b12c38ea960508e421e2819f0863f50fe012452ee179bf6",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "150",
+            "sample": 5,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 0,
+              "averageScored": 79.8,
+              "averageAllowed": 58
+            }
+          },
+          {
+            "id": "153",
+            "sample": 5,
+            "selected": {
+              "wins": 4,
+              "draws": 0,
+              "losses": 1,
+              "averageScored": 81.6,
+              "averageAllowed": 78.8
+            }
+          }
+        ],
+        "headToHeadSample": 5
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "6564fa7d-472d-4eeb-9884-47f2d302093b",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:37:03.704Z",
+        "snapshotId": "espn-normalized-v1:81638e7642df95a967838b458d7aad9ccac903bc81569dc1f5b7c2a47560e3ba",
+        "reportFingerprint": "dcc5a910cd92dfaf5b12c38ea960508e421e2819f0863f50fe012452ee179bf6",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "150",
+            "sample": 5,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 0,
+              "averageScored": 79.8,
+              "averageAllowed": 58
+            }
+          },
+          {
+            "id": "153",
+            "sample": 5,
+            "selected": {
+              "wins": 4,
+              "draws": 0,
+              "losses": 1,
+              "averageScored": 81.6,
+              "averageAllowed": 78.8
+            }
+          }
+        ],
+        "headToHeadSample": 5
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "nba",
+        "kind": "deep_dive_matchup",
+        "eventId": "401910207"
+      },
+      "startedAt": "2026-12-28T19:37:06.784Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "d3898e64-fdae-4bc9-9eb8-fcc812c063b3",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:37:07.260Z",
+        "snapshotId": "espn-normalized-v1:403c5c69240d1890080fbaeb8fb27413bff37cfd578f3735dca711c7b49bb3d3",
+        "reportFingerprint": "15178db824ae02ab62ec6038d2f9e6a63da09eedb86fa92ec795c7aad94de09e",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "28",
+            "sample": 10,
+            "selected": {
+              "wins": 4,
+              "draws": 0,
+              "losses": 6,
+              "averageScored": 106.2,
+              "averageAllowed": 112.4
+            }
+          },
+          {
+            "id": "3",
+            "sample": 10,
+            "selected": {
+              "wins": 1,
+              "draws": 0,
+              "losses": 9,
+              "averageScored": 107.9,
+              "averageAllowed": 113.1
+            }
+          }
+        ],
+        "headToHeadSample": 2
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "f379a641-0f91-4fae-aed9-2ff6a177dc5c",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:37:06.935Z",
+        "snapshotId": "espn-normalized-v1:403c5c69240d1890080fbaeb8fb27413bff37cfd578f3735dca711c7b49bb3d3",
+        "reportFingerprint": "15178db824ae02ab62ec6038d2f9e6a63da09eedb86fa92ec795c7aad94de09e",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "28",
+            "sample": 10,
+            "selected": {
+              "wins": 4,
+              "draws": 0,
+              "losses": 6,
+              "averageScored": 106.2,
+              "averageAllowed": 112.4
+            }
+          },
+          {
+            "id": "3",
+            "sample": 10,
+            "selected": {
+              "wins": 1,
+              "draws": 0,
+              "losses": 9,
+              "averageScored": 107.9,
+              "averageAllowed": 113.1
+            }
+          }
+        ],
+        "headToHeadSample": 2
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "nhl",
+        "kind": "deep_dive_matchup",
+        "eventId": "401893012"
+      },
+      "startedAt": "2026-12-28T19:37:08.165Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "c59636a6-a894-43fe-9c55-7b4d7d0143d8",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:37:08.574Z",
+        "snapshotId": "espn-normalized-v1:b999c6c1beb578989aee1e47fed88d4efcb2222c2bbc1cf06e26e253a5f96eef",
+        "reportFingerprint": "861476625a0bbbf2a5d3664c2e7f8c5a6ba7f1a317fbe807368daf101f3a9b76",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "30",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 5,
+              "averageScored": 2.9,
+              "averageAllowed": 3.7
+            }
+          },
+          {
+            "id": "37",
+            "sample": 10,
+            "selected": {
+              "wins": 4,
+              "draws": 0,
+              "losses": 6,
+              "averageScored": 3.2,
+              "averageAllowed": 3
+            }
+          }
+        ],
+        "headToHeadSample": 4
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "7a2d6f21-4c18-4097-95d3-104980c25a34",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:37:08.337Z",
+        "snapshotId": "espn-normalized-v1:b999c6c1beb578989aee1e47fed88d4efcb2222c2bbc1cf06e26e253a5f96eef",
+        "reportFingerprint": "861476625a0bbbf2a5d3664c2e7f8c5a6ba7f1a317fbe807368daf101f3a9b76",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "30",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 5,
+              "averageScored": 2.9,
+              "averageAllowed": 3.7
+            }
+          },
+          {
+            "id": "37",
+            "sample": 10,
+            "selected": {
+              "wins": 4,
+              "draws": 0,
+              "losses": 6,
+              "averageScored": 3.2,
+              "averageAllowed": 3
+            }
+          }
+        ],
+        "headToHeadSample": 4
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "nfl",
+        "kind": "deep_dive_matchup",
+        "eventId": "401873146"
+      },
+      "startedAt": "2026-12-28T19:37:09.317Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "ab59ec31-42ed-4f98-a927-b0724b345ac0",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:37:14.888Z",
+        "snapshotId": "espn-normalized-v1:4d31177954106b3573404b80b87e69f4fdaa3f382c177f263526fc8029f1f2ad",
+        "reportFingerprint": "e9a87ba4d831557deeb7d66bf1198ef8185eb9ed1a552681a07b5260ef350927",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "1",
+            "sample": 10,
+            "selected": {
+              "wins": 2,
+              "draws": 0,
+              "losses": 8,
+              "averageScored": 16.6,
+              "averageAllowed": 26.2
+            }
+          },
+          {
+            "id": "27",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 5,
+              "averageScored": 24,
+              "averageAllowed": 22.7
+            }
+          }
+        ],
+        "headToHeadSample": 9
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "5c64b76b-c0db-466b-a6c1-32997f304bd1",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:37:14.679Z",
+        "snapshotId": "espn-normalized-v1:4d31177954106b3573404b80b87e69f4fdaa3f382c177f263526fc8029f1f2ad",
+        "reportFingerprint": "e9a87ba4d831557deeb7d66bf1198ef8185eb9ed1a552681a07b5260ef350927",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "1",
+            "sample": 10,
+            "selected": {
+              "wins": 2,
+              "draws": 0,
+              "losses": 8,
+              "averageScored": 16.6,
+              "averageAllowed": 26.2
+            }
+          },
+          {
+            "id": "27",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 5,
+              "averageScored": 24,
+              "averageAllowed": 22.7
+            }
+          }
+        ],
+        "headToHeadSample": 9
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "mlb",
+        "kind": "deep_dive_matchup",
+        "eventId": "401897386"
+      },
+      "startedAt": "2026-12-28T19:39:07.440Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "4d004e93-a579-4360-b034-76e5eed6f616",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:08.671Z",
+        "snapshotId": "espn-normalized-v1:42ac63e4b34a3fa35f91005beaef7d4b155c9d0d6db62c1ef6ba1109e574ba54",
+        "reportFingerprint": "dea0f34e5b34f8d733bfe42db965197b19a15b016639c7f3a04fc9fa5f95ee52",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "10",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 5,
+              "averageScored": 4.1,
+              "averageAllowed": 4.1
+            }
+          },
+          {
+            "id": "19",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 5,
+              "averageScored": 3.4,
+              "averageAllowed": 4.6
+            }
+          }
+        ],
+        "headToHeadSample": 4
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "9ba62214-30d1-40ea-8844-873b14d709b1",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:07.699Z",
+        "snapshotId": "espn-normalized-v1:42ac63e4b34a3fa35f91005beaef7d4b155c9d0d6db62c1ef6ba1109e574ba54",
+        "reportFingerprint": "dea0f34e5b34f8d733bfe42db965197b19a15b016639c7f3a04fc9fa5f95ee52",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "10",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 5,
+              "averageScored": 4.1,
+              "averageAllowed": 4.1
+            }
+          },
+          {
+            "id": "19",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 5,
+              "averageScored": 3.4,
+              "averageAllowed": 4.6
+            }
+          }
+        ],
+        "headToHeadSample": 4
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "wnba",
+        "kind": "deep_dive_matchup",
+        "eventId": "401857080"
+      },
+      "startedAt": "2026-12-28T19:39:12.998Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "4fb82132-2cea-4aab-b7e7-6e6e01b68087",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:13.516Z",
+        "snapshotId": "espn-normalized-v1:7614bf1a3e74aa49935700880e94d4ad44d4ce528e45352ec2edded79ff0b32b",
+        "reportFingerprint": "a3c3adc9a451a6a79f744cd52832230b96b91805c708c2a4becd9392dda89ab6",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "3",
+            "sample": 10,
+            "selected": {
+              "wins": 7,
+              "draws": 0,
+              "losses": 3,
+              "averageScored": 91.3,
+              "averageAllowed": 89.9
+            }
+          },
+          {
+            "id": "6",
+            "sample": 10,
+            "selected": {
+              "wins": 3,
+              "draws": 0,
+              "losses": 7,
+              "averageScored": 89.8,
+              "averageAllowed": 98.6
+            }
+          }
+        ],
+        "headToHeadSample": 5
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "a9031079-7b31-46da-8bb6-62a0dc73d72d",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:13.288Z",
+        "snapshotId": "espn-normalized-v1:7614bf1a3e74aa49935700880e94d4ad44d4ce528e45352ec2edded79ff0b32b",
+        "reportFingerprint": "a3c3adc9a451a6a79f744cd52832230b96b91805c708c2a4becd9392dda89ab6",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "3",
+            "sample": 10,
+            "selected": {
+              "wins": 7,
+              "draws": 0,
+              "losses": 3,
+              "averageScored": 91.3,
+              "averageAllowed": 89.9
+            }
+          },
+          {
+            "id": "6",
+            "sample": 10,
+            "selected": {
+              "wins": 3,
+              "draws": 0,
+              "losses": 7,
+              "averageScored": 89.8,
+              "averageAllowed": 98.6
+            }
+          }
+        ],
+        "headToHeadSample": 5
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "ncaaf",
+        "kind": "deep_dive_matchup",
+        "eventId": "401874423"
+      },
+      "startedAt": "2026-12-28T19:39:18.356Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "f7645ad4-54ee-45f2-b141-9caec9bfea8d",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:19.231Z",
+        "snapshotId": "espn-normalized-v1:d256a1ceb9ae11651038c3551a6081d49df97161098bafb8265e0f8e7364539b",
+        "reportFingerprint": "9f9945d379606ee9ba10a47a4b63747341539677ce914fe56c02256008dfda73",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "259",
+            "sample": 10,
+            "selected": {
+              "wins": 3,
+              "draws": 0,
+              "losses": 7,
+              "averageScored": 22.6,
+              "averageAllowed": 29.4
+            }
+          },
+          {
+            "id": "349",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 5,
+              "averageScored": 21.8,
+              "averageAllowed": 21.4
+            }
+          }
+        ],
+        "headToHeadSample": 0
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "55d69f88-fc4e-4f0f-b4ae-cd7dcbfab330",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:18.752Z",
+        "snapshotId": "espn-normalized-v1:d256a1ceb9ae11651038c3551a6081d49df97161098bafb8265e0f8e7364539b",
+        "reportFingerprint": "9f9945d379606ee9ba10a47a4b63747341539677ce914fe56c02256008dfda73",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "259",
+            "sample": 10,
+            "selected": {
+              "wins": 3,
+              "draws": 0,
+              "losses": 7,
+              "averageScored": 22.6,
+              "averageAllowed": 29.4
+            }
+          },
+          {
+            "id": "349",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 5,
+              "averageScored": 21.8,
+              "averageAllowed": 21.4
+            }
+          }
+        ],
+        "headToHeadSample": 0
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "ncaam",
+        "kind": "deep_dive_matchup",
+        "eventId": "401909692"
+      },
+      "startedAt": "2026-12-28T19:39:23.858Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "910b9e39-3e03-4e58-97b0-212fbd9fde23",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:24.467Z",
+        "snapshotId": "espn-normalized-v1:d8438c76088e1bbc660e81274fada9be08db870183232e6d8014db950496ea6e",
+        "reportFingerprint": "8fd6d7fd6ab65dc35bf41a8c484ac646ba68fd8a6f8ceaf1f5759ff97c9e91fa",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "2641",
+            "sample": 10,
+            "selected": {
+              "wins": 8,
+              "draws": 0,
+              "losses": 2,
+              "averageScored": 75.9,
+              "averageAllowed": 56.2
+            }
+          },
+          {
+            "id": "150",
+            "sample": 10,
+            "selected": {
+              "wins": 8,
+              "draws": 0,
+              "losses": 2,
+              "averageScored": 80.1,
+              "averageAllowed": 66.7
+            }
+          }
+        ],
+        "headToHeadSample": 1
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "169ec550-5ff6-4ffb-9acf-a5b6724c3f9e",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:24.126Z",
+        "snapshotId": "espn-normalized-v1:d8438c76088e1bbc660e81274fada9be08db870183232e6d8014db950496ea6e",
+        "reportFingerprint": "8fd6d7fd6ab65dc35bf41a8c484ac646ba68fd8a6f8ceaf1f5759ff97c9e91fa",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "2641",
+            "sample": 10,
+            "selected": {
+              "wins": 8,
+              "draws": 0,
+              "losses": 2,
+              "averageScored": 75.9,
+              "averageAllowed": 56.2
+            }
+          },
+          {
+            "id": "150",
+            "sample": 10,
+            "selected": {
+              "wins": 8,
+              "draws": 0,
+              "losses": 2,
+              "averageScored": 80.1,
+              "averageAllowed": 66.7
+            }
+          }
+        ],
+        "headToHeadSample": 1
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "ncaav",
+        "kind": "deep_dive_matchup",
+        "eventId": "401933362"
+      },
+      "startedAt": "2026-12-28T19:39:29.466Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "5bf3f14b-69c0-45c5-9c8d-68e477ba3960",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:30.306Z",
+        "snapshotId": "espn-normalized-v1:3387565ef6e16d5b131407630a4bae45430c1c4bbca6cdba3e8ca69f775ba14a",
+        "reportFingerprint": "9f3786bf20c5cc383859cdb06c7218b8bf4da9933675c00431479e64f8b2a1a0",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "221",
+            "sample": 10,
+            "selected": {
+              "wins": 10,
+              "draws": 0,
+              "losses": 0,
+              "averageScored": 3,
+              "averageAllowed": 0.2
+            }
+          },
+          {
+            "id": "97",
+            "sample": 10,
+            "selected": {
+              "wins": 8,
+              "draws": 0,
+              "losses": 2,
+              "averageScored": 2.5,
+              "averageAllowed": 1
+            }
+          }
+        ],
+        "headToHeadSample": 3
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "baa43e21-f767-49dd-9ac8-89b4527b22bc",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:29.979Z",
+        "snapshotId": "espn-normalized-v1:3387565ef6e16d5b131407630a4bae45430c1c4bbca6cdba3e8ca69f775ba14a",
+        "reportFingerprint": "9f3786bf20c5cc383859cdb06c7218b8bf4da9933675c00431479e64f8b2a1a0",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "221",
+            "sample": 10,
+            "selected": {
+              "wins": 10,
+              "draws": 0,
+              "losses": 0,
+              "averageScored": 3,
+              "averageAllowed": 0.2
+            }
+          },
+          {
+            "id": "97",
+            "sample": 10,
+            "selected": {
+              "wins": 8,
+              "draws": 0,
+              "losses": 2,
+              "averageScored": 2.5,
+              "averageAllowed": 1
+            }
+          }
+        ],
+        "headToHeadSample": 3
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "epl",
+        "kind": "deep_dive_matchup",
+        "eventId": "401878736"
+      },
+      "startedAt": "2026-12-28T19:39:34.812Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "4efe0377-6e9a-476f-8f16-4d57bbaf5bee",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:35.190Z",
+        "snapshotId": "espn-normalized-v1:0e0aa5c1e8b6d533187def7edd2f64fabc5fd4f4291c6555f5da1622a5625629",
+        "reportFingerprint": "05f6d2a35550922f5488f83b78c061af5140edadd4ea36ea9660dbd8ae2383f4",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "388",
+            "sample": 10,
+            "selected": {
+              "wins": 3,
+              "draws": 1,
+              "losses": 6,
+              "averageScored": 1.2,
+              "averageAllowed": 2.3
+            }
+          },
+          {
+            "id": "363",
+            "sample": 10,
+            "selected": {
+              "wins": 4,
+              "draws": 1,
+              "losses": 5,
+              "averageScored": 1.5,
+              "averageAllowed": 1.6
+            }
+          }
+        ],
+        "headToHeadSample": 0
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "04ffd409-d62a-4fed-b714-726427b19ad8",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:35.009Z",
+        "snapshotId": "espn-normalized-v1:0e0aa5c1e8b6d533187def7edd2f64fabc5fd4f4291c6555f5da1622a5625629",
+        "reportFingerprint": "05f6d2a35550922f5488f83b78c061af5140edadd4ea36ea9660dbd8ae2383f4",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "388",
+            "sample": 10,
+            "selected": {
+              "wins": 3,
+              "draws": 1,
+              "losses": 6,
+              "averageScored": 1.2,
+              "averageAllowed": 2.3
+            }
+          },
+          {
+            "id": "363",
+            "sample": 10,
+            "selected": {
+              "wins": 4,
+              "draws": 1,
+              "losses": 5,
+              "averageScored": 1.5,
+              "averageAllowed": 1.6
+            }
+          }
+        ],
+        "headToHeadSample": 0
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "champions",
+        "kind": "deep_dive_matchup",
+        "eventId": "401915367"
+      },
+      "startedAt": "2026-12-28T19:39:40.335Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "852aeda0-b1aa-445e-9626-2553ecdfb6c8",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:40.849Z",
+        "snapshotId": "espn-normalized-v1:a3bfe3435b42d8841f3fc3290ba79d7d114db68f73dedf0f6dc91018734a43c1",
+        "reportFingerprint": "a254c0206ff901e82d696e98e9af756981d48c432dfd60e6e88e3a5f275e54d0",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "359",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 5,
+              "losses": 0,
+              "averageScored": 1.3,
+              "averageAllowed": 0.6
+            }
+          },
+          {
+            "id": "86",
+            "sample": 10,
+            "selected": {
+              "wins": 8,
+              "draws": 0,
+              "losses": 2,
+              "averageScored": 2.9,
+              "averageAllowed": 1.6
+            }
+          }
+        ],
+        "headToHeadSample": 0
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "d8021491-37cf-4586-b657-a012ba72ee57",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:40.606Z",
+        "snapshotId": "espn-normalized-v1:a3bfe3435b42d8841f3fc3290ba79d7d114db68f73dedf0f6dc91018734a43c1",
+        "reportFingerprint": "a254c0206ff901e82d696e98e9af756981d48c432dfd60e6e88e3a5f275e54d0",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "359",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 5,
+              "losses": 0,
+              "averageScored": 1.3,
+              "averageAllowed": 0.6
+            }
+          },
+          {
+            "id": "86",
+            "sample": 10,
+            "selected": {
+              "wins": 8,
+              "draws": 0,
+              "losses": 2,
+              "averageScored": 2.9,
+              "averageAllowed": 1.6
+            }
+          }
+        ],
+        "headToHeadSample": 0
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "seriea",
+        "kind": "deep_dive_matchup",
+        "eventId": "401874836"
+      },
+      "startedAt": "2026-12-28T19:39:52.227Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "e5eb12e2-5f6f-494f-8e63-0311d88478f4",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:52.661Z",
+        "snapshotId": "espn-normalized-v1:64ffd8fce5cf750b85bba632e632fe8d68d22c1b5018f143d669bb528a3354cf",
+        "reportFingerprint": "b6fb4cf6a5c80d785b6f53e6dc2a8389fe17426bb551f2ded4e8f05da3960e08",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "109",
+            "sample": 10,
+            "selected": {
+              "wins": 2,
+              "draws": 2,
+              "losses": 6,
+              "averageScored": 1.4,
+              "averageAllowed": 1.9
+            }
+          },
+          {
+            "id": "107",
+            "sample": 10,
+            "selected": {
+              "wins": 6,
+              "draws": 2,
+              "losses": 2,
+              "averageScored": 1.6,
+              "averageAllowed": 1.1
+            }
+          }
+        ],
+        "headToHeadSample": 2
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "8fbc8605-a4ca-48df-9e43-456de5a4b6ae",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:52.471Z",
+        "snapshotId": "espn-normalized-v1:64ffd8fce5cf750b85bba632e632fe8d68d22c1b5018f143d669bb528a3354cf",
+        "reportFingerprint": "b6fb4cf6a5c80d785b6f53e6dc2a8389fe17426bb551f2ded4e8f05da3960e08",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "109",
+            "sample": 10,
+            "selected": {
+              "wins": 2,
+              "draws": 2,
+              "losses": 6,
+              "averageScored": 1.4,
+              "averageAllowed": 1.9
+            }
+          },
+          {
+            "id": "107",
+            "sample": 10,
+            "selected": {
+              "wins": 6,
+              "draws": 2,
+              "losses": 2,
+              "averageScored": 1.6,
+              "averageAllowed": 1.1
+            }
+          }
+        ],
+        "headToHeadSample": 2
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "laliga",
+        "kind": "deep_dive_matchup",
+        "eventId": "401882764"
+      },
+      "startedAt": "2026-12-28T19:39:57.821Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "0de51421-a2c0-4b38-961e-22406e370c54",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:58.327Z",
+        "snapshotId": "espn-normalized-v1:775a853b7666a136f737b81a86a71f819a90363a2bcb77933888ac7f1250081a",
+        "reportFingerprint": "2311ff66cf44de94d78176613093fadfcc2a76094791586461769ec1c6d6bce9",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "85",
+            "sample": 10,
+            "selected": {
+              "wins": 2,
+              "draws": 4,
+              "losses": 4,
+              "averageScored": 1.1,
+              "averageAllowed": 1.3
+            }
+          },
+          {
+            "id": "1068",
+            "sample": 10,
+            "selected": {
+              "wins": 6,
+              "draws": 1,
+              "losses": 3,
+              "averageScored": 2.1,
+              "averageAllowed": 1.5
+            }
+          }
+        ],
+        "headToHeadSample": 2
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "01960a33-e50a-479d-bac7-36b217dd3a99",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:39:58.075Z",
+        "snapshotId": "espn-normalized-v1:775a853b7666a136f737b81a86a71f819a90363a2bcb77933888ac7f1250081a",
+        "reportFingerprint": "2311ff66cf44de94d78176613093fadfcc2a76094791586461769ec1c6d6bce9",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "85",
+            "sample": 10,
+            "selected": {
+              "wins": 2,
+              "draws": 4,
+              "losses": 4,
+              "averageScored": 1.1,
+              "averageAllowed": 1.3
+            }
+          },
+          {
+            "id": "1068",
+            "sample": 10,
+            "selected": {
+              "wins": 6,
+              "draws": 1,
+              "losses": 3,
+              "averageScored": 2.1,
+              "averageAllowed": 1.5
+            }
+          }
+        ],
+        "headToHeadSample": 2
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "bundesliga",
+        "kind": "deep_dive_matchup",
+        "eventId": "401884700"
+      },
+      "startedAt": "2026-12-28T19:40:04.460Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "415b7839-b414-4168-93b7-f921c1ba459f",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:40:04.825Z",
+        "snapshotId": "espn-normalized-v1:468e8ba0976e04c0a2e6f9eaf3c03d66233fcc96b97dc3eb92a2b4d7abf79a81",
+        "reportFingerprint": "0f50ff059b84c7ea792ae8afc079eda8af2e628e4e9e0ed566b6c4781f5370a9",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "132",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 4,
+              "losses": 1,
+              "averageScored": 2.5,
+              "averageAllowed": 1.1
+            }
+          },
+          {
+            "id": "137",
+            "sample": 10,
+            "selected": {
+              "wins": 4,
+              "draws": 3,
+              "losses": 3,
+              "averageScored": 2,
+              "averageAllowed": 1.7
+            }
+          }
+        ],
+        "headToHeadSample": 2
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "ec95fd61-6ae1-4937-aa95-9b5d474ea6ee",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:40:04.676Z",
+        "snapshotId": "espn-normalized-v1:468e8ba0976e04c0a2e6f9eaf3c03d66233fcc96b97dc3eb92a2b4d7abf79a81",
+        "reportFingerprint": "0f50ff059b84c7ea792ae8afc079eda8af2e628e4e9e0ed566b6c4781f5370a9",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "132",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 4,
+              "losses": 1,
+              "averageScored": 2.5,
+              "averageAllowed": 1.1
+            }
+          },
+          {
+            "id": "137",
+            "sample": 10,
+            "selected": {
+              "wins": 4,
+              "draws": 3,
+              "losses": 3,
+              "averageScored": 2,
+              "averageAllowed": 1.7
+            }
+          }
+        ],
+        "headToHeadSample": 2
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "ligue1",
+        "kind": "deep_dive_matchup",
+        "eventId": "401876370"
+      },
+      "startedAt": "2026-12-28T19:40:09.121Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "5cb8ab1a-e55a-43dd-821b-96ad8ca986ac",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:40:09.537Z",
+        "snapshotId": "espn-normalized-v1:65cba6da16bbe9428617e40462ca23da9fe33489d3c71c3bc376f06c343d84f6",
+        "reportFingerprint": "5e2269928197961391058afbed4daf15e12f429654828266c2dfe0ac37f88642",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "160",
+            "sample": 10,
+            "selected": {
+              "wins": 10,
+              "draws": 0,
+              "losses": 0,
+              "averageScored": 2.4,
+              "averageAllowed": 0.6
+            }
+          },
+          {
+            "id": "6851",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 2,
+              "losses": 3,
+              "averageScored": 1.5,
+              "averageAllowed": 0.9
+            }
+          }
+        ],
+        "headToHeadSample": 2
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "7c5a12e8-16e0-4a73-b490-15992c381fba",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:40:09.335Z",
+        "snapshotId": "espn-normalized-v1:65cba6da16bbe9428617e40462ca23da9fe33489d3c71c3bc376f06c343d84f6",
+        "reportFingerprint": "5e2269928197961391058afbed4daf15e12f429654828266c2dfe0ac37f88642",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "160",
+            "sample": 10,
+            "selected": {
+              "wins": 10,
+              "draws": 0,
+              "losses": 0,
+              "averageScored": 2.4,
+              "averageAllowed": 0.6
+            }
+          },
+          {
+            "id": "6851",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 2,
+              "losses": 3,
+              "averageScored": 1.5,
+              "averageAllowed": 0.9
+            }
+          }
+        ],
+        "headToHeadSample": 2
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "ligamx",
+        "kind": "deep_dive_matchup",
+        "eventId": "401938872"
+      },
+      "startedAt": "2026-12-28T19:40:14.356Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "da4b068e-deb3-4ee6-a432-f05a7c820597",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:40:14.944Z",
+        "snapshotId": "espn-normalized-v1:9c11f2666149a078383b46bdea886dda5bbd0f472fb8eb55e611f338713ee304",
+        "reportFingerprint": "a3ab78f9b7b76fe1e6a74c9c4c6268308d70738d6848eee26a8a13562600328b",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "219",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 3,
+              "losses": 2,
+              "averageScored": 1.5,
+              "averageAllowed": 0.9
+            }
+          },
+          {
+            "id": "218",
+            "sample": 10,
+            "selected": {
+              "wins": 7,
+              "draws": 1,
+              "losses": 2,
+              "averageScored": 2.1,
+              "averageAllowed": 1.1
+            }
+          }
+        ],
+        "headToHeadSample": 8
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "6a76419a-3841-4ae0-98b7-badda18c6d45",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:40:14.684Z",
+        "snapshotId": "espn-normalized-v1:9c11f2666149a078383b46bdea886dda5bbd0f472fb8eb55e611f338713ee304",
+        "reportFingerprint": "a3ab78f9b7b76fe1e6a74c9c4c6268308d70738d6848eee26a8a13562600328b",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "219",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 3,
+              "losses": 2,
+              "averageScored": 1.5,
+              "averageAllowed": 0.9
+            }
+          },
+          {
+            "id": "218",
+            "sample": 10,
+            "selected": {
+              "wins": 7,
+              "draws": 1,
+              "losses": 2,
+              "averageScored": 2.1,
+              "averageAllowed": 1.1
+            }
+          }
+        ],
+        "headToHeadSample": 8
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "mls",
+        "kind": "deep_dive_matchup",
+        "eventId": "401938809"
+      },
+      "startedAt": "2026-12-28T19:40:19.808Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "bcb61b2e-6927-4137-9b9f-70634ae3c47f",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:40:20.358Z",
+        "snapshotId": "espn-normalized-v1:ba69417817d4dbce9e9689551209ac7dcabec0b27037cf1a8b05cc28312afe16",
+        "reportFingerprint": "660d79e7089e18c64d5b8bfe37344c28eb3111741a622ff97a262e08c912a451",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "9727",
+            "sample": 10,
+            "selected": {
+              "wins": 8,
+              "draws": 1,
+              "losses": 1,
+              "averageScored": 2.2,
+              "averageAllowed": 0.6
+            }
+          },
+          {
+            "id": "189",
+            "sample": 10,
+            "selected": {
+              "wins": 7,
+              "draws": 0,
+              "losses": 3,
+              "averageScored": 1.5,
+              "averageAllowed": 0.9
+            }
+          }
+        ],
+        "headToHeadSample": 0
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "d2dbdf00-3e71-4c81-8794-46bca3f57c12",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:40:19.960Z",
+        "snapshotId": "espn-normalized-v1:ba69417817d4dbce9e9689551209ac7dcabec0b27037cf1a8b05cc28312afe16",
+        "reportFingerprint": "660d79e7089e18c64d5b8bfe37344c28eb3111741a622ff97a262e08c912a451",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "9727",
+            "sample": 10,
+            "selected": {
+              "wins": 8,
+              "draws": 1,
+              "losses": 1,
+              "averageScored": 2.2,
+              "averageAllowed": 0.6
+            }
+          },
+          {
+            "id": "189",
+            "sample": 10,
+            "selected": {
+              "wins": 7,
+              "draws": 0,
+              "losses": 3,
+              "averageScored": 1.5,
+              "averageAllowed": 0.9
+            }
+          }
+        ],
+        "headToHeadSample": 0
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "nba",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "28",
+        "rightTeamId": "3",
+        "sample": "10",
+        "portalLeftId": "28",
+        "portalRightId": "19"
+      },
+      "startedAt": "2026-12-28T19:40:25.350Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "87f4a601-41fe-4829-9e69-e59fcfd5269a",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:40:26.108Z",
+        "snapshotId": "espn-normalized-v1:39f8e9bfb23a07bfd1d1420afccaf68f2cd8b33eedb1b7068142068dbffb04a9",
+        "reportFingerprint": "27cdc510a5249033886bd32b586618fc7ea5ded7bd6ac207d8c463f88cc95e78",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "28",
+            "sample": 10,
+            "selected": {
+              "wins": 4,
+              "draws": 0,
+              "losses": 6,
+              "averageScored": 106.2,
+              "averageAllowed": 112.4
+            }
+          },
+          {
+            "id": "3",
+            "sample": 10,
+            "selected": {
+              "wins": 1,
+              "draws": 0,
+              "losses": 9,
+              "averageScored": 107.9,
+              "averageAllowed": 113.1
+            }
+          }
+        ],
+        "headToHeadSample": 4
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "d1d2d139-3cc3-4a7d-87d5-632db583923e",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:40:25.621Z",
+        "snapshotId": "espn-normalized-v1:39f8e9bfb23a07bfd1d1420afccaf68f2cd8b33eedb1b7068142068dbffb04a9",
+        "reportFingerprint": "27cdc510a5249033886bd32b586618fc7ea5ded7bd6ac207d8c463f88cc95e78",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "28",
+            "sample": 10,
+            "selected": {
+              "wins": 4,
+              "draws": 0,
+              "losses": 6,
+              "averageScored": 106.2,
+              "averageAllowed": 112.4
+            }
+          },
+          {
+            "id": "3",
+            "sample": 10,
+            "selected": {
+              "wins": 1,
+              "draws": 0,
+              "losses": 9,
+              "averageScored": 107.9,
+              "averageAllowed": 113.1
+            }
+          }
+        ],
+        "headToHeadSample": 4
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "nfl",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "1",
+        "rightTeamId": "27",
+        "sample": "10"
+      },
+      "startedAt": "2026-12-28T19:40:30.830Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "594a7b26-6cbe-4cf6-9a88-a85c2b1b1d59",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:40:31.572Z",
+        "snapshotId": "espn-normalized-v1:26dea63fb384d5acc77e499533e41a25767f81ef5ca359db7699255b22042b05",
+        "reportFingerprint": "990c4020955f6dce58143ee821d80a7061beb8c3ee236c48d77bbff7b5d54d36",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "1",
+            "sample": 10,
+            "selected": {
+              "wins": 2,
+              "draws": 0,
+              "losses": 8,
+              "averageScored": 15.2,
+              "averageAllowed": 25.8
+            }
+          },
+          {
+            "id": "27",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 5,
+              "averageScored": 24.2,
+              "averageAllowed": 22
+            }
+          }
+        ],
+        "headToHeadSample": 8
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "d11cd49d-3a1c-4320-8af7-8ca598f43fc4",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:40:31.167Z",
+        "snapshotId": "espn-normalized-v1:26dea63fb384d5acc77e499533e41a25767f81ef5ca359db7699255b22042b05",
+        "reportFingerprint": "990c4020955f6dce58143ee821d80a7061beb8c3ee236c48d77bbff7b5d54d36",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "1",
+            "sample": 10,
+            "selected": {
+              "wins": 2,
+              "draws": 0,
+              "losses": 8,
+              "averageScored": 15.2,
+              "averageAllowed": 25.8
+            }
+          },
+          {
+            "id": "27",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 5,
+              "averageScored": 24.2,
+              "averageAllowed": 22
+            }
+          }
+        ],
+        "headToHeadSample": 8
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "nhl",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "30",
+        "rightTeamId": "37",
+        "sample": "10"
+      },
+      "startedAt": "2026-12-28T19:40:36.318Z",
+      "status": "UNAVAILABLE",
+      "authStatus": 200,
+      "api": {
+        "status": "http_error",
+        "http": 503,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "83ae0233-2bcc-4e09-bcf7-1548ca4f7aee",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:40:36.543Z",
+        "snapshotId": "espn-normalized-v1:22f77233dce1b84bde2cf7769901bdd8e3b3a082e505d278db877d297fe0c047",
+        "reportFingerprint": "97f8bc4b2f671c640f6de11861dd5b4ef03820f7a18e016ccaba3db874d81bc4",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "30",
+            "sample": 10,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 5,
+              "averageScored": 2.9,
+              "averageAllowed": 3.7
+            }
+          },
+          {
+            "id": "37",
+            "sample": 10,
+            "selected": {
+              "wins": 4,
+              "draws": 0,
+              "losses": 6,
+              "averageScored": 3.2,
+              "averageAllowed": 3
+            }
+          }
+        ],
+        "headToHeadSample": 7
+      },
+      "matches": null,
+      "differingFields": null,
+      "cpuLog": {
+        "timestamp": "2026-12-28T19:40:36.874Z",
+        "message": "Worker exceeded CPU time limit.",
+        "error": "Worker exceeded CPU time limit.",
+        "trigger": "GET /api/teams/deep-dive",
+        "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+      }
+    },
+    {
+      "request": {
+        "league": "wnba",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "3",
+        "rightTeamId": "6",
+        "sample": "10"
+      },
+      "startedAt": "2026-12-28T19:40:41.734Z",
+      "status": "UNAVAILABLE",
+      "authStatus": 200,
+      "api": {
+        "status": "not_run",
+        "http": null,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "mcp": {
+        "status": "http_error",
+        "http": 503,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "matches": null,
+      "differingFields": null,
+      "cpuLog": {
+        "timestamp": "2026-12-28T19:40:41.957Z",
+        "message": "Worker exceeded CPU time limit.",
+        "error": "Worker exceeded CPU time limit.",
+        "trigger": "POST /mcp",
+        "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+      }
+    },
+    {
+      "request": {
+        "league": "ncaaf",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "259",
+        "rightTeamId": "349",
+        "sample": "5"
+      },
+      "startedAt": "2026-12-28T19:41:28.860Z",
+      "status": "UNAVAILABLE",
+      "authStatus": 200,
+      "api": {
+        "status": "not_run",
+        "http": null,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "mcp": {
+        "status": "http_error",
+        "http": 503,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "matches": null,
+      "differingFields": null,
+      "cpuLog": {
+        "timestamp": "2026-12-28T19:41:29.042Z",
+        "message": "Worker exceeded CPU time limit.",
+        "error": "Worker exceeded CPU time limit.",
+        "trigger": "POST /mcp",
+        "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+      }
+    },
+    {
+      "request": {
+        "league": "ncaav",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "221",
+        "rightTeamId": "97",
+        "sample": "10"
+      },
+      "startedAt": "2026-12-28T19:41:34.273Z",
+      "status": "UNAVAILABLE",
+      "authStatus": 200,
+      "api": {
+        "status": "not_run",
+        "http": null,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "mcp": {
+        "status": "http_error",
+        "http": 503,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "matches": null,
+      "differingFields": null,
+      "cpuLog": {
+        "timestamp": "2026-12-28T19:41:34.462Z",
+        "message": "Worker exceeded CPU time limit.",
+        "error": "Worker exceeded CPU time limit.",
+        "trigger": "POST /mcp",
+        "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+      }
+    },
+    {
+      "request": {
+        "league": "epl",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "388",
+        "rightTeamId": "363",
+        "sample": "20"
+      },
+      "startedAt": "2026-12-28T19:41:39.841Z",
+      "status": "UNAVAILABLE",
+      "authStatus": 200,
+      "api": {
+        "status": "not_run",
+        "http": null,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "mcp": {
+        "status": "http_error",
+        "http": 503,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "matches": null,
+      "differingFields": null,
+      "cpuLog": {
+        "timestamp": "2026-12-28T19:41:40.020Z",
+        "message": "Worker exceeded CPU time limit.",
+        "error": "Worker exceeded CPU time limit.",
+        "trigger": "POST /mcp",
+        "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+      }
+    },
+    {
+      "request": {
+        "league": "champions",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "359",
+        "rightTeamId": "86",
+        "sample": "5"
+      },
+      "startedAt": "2026-12-28T19:41:45.408Z",
+      "status": "UNAVAILABLE",
+      "authStatus": 200,
+      "api": {
+        "status": "not_run",
+        "http": null,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "mcp": {
+        "status": "http_error",
+        "http": 503,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "matches": null,
+      "differingFields": null,
+      "cpuLog": {
+        "timestamp": "2026-12-28T19:41:45.765Z",
+        "message": "Worker exceeded CPU time limit.",
+        "error": "Worker exceeded CPU time limit.",
+        "trigger": "POST /mcp",
+        "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+      }
+    },
+    {
+      "request": {
+        "league": "seriea",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "109",
+        "rightTeamId": "107",
+        "sample": "10"
+      },
+      "startedAt": "2026-12-28T19:41:50.740Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "032802ce-ccf8-4c62-b9e0-af3e8279ed70",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:41:51.315Z",
+        "snapshotId": "espn-normalized-v1:62b1856e485f99604881f575b900604ee90844645b06caf43b5adcfdbae426f9",
+        "reportFingerprint": "ba230fc1a454a0b592bdb0c9451e071d81c013239320ce9c9acb7d910547390c",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "109",
+            "sample": 10,
+            "selected": {
+              "wins": 2,
+              "draws": 2,
+              "losses": 6,
+              "averageScored": 1.4,
+              "averageAllowed": 2
+            }
+          },
+          {
+            "id": "107",
+            "sample": 10,
+            "selected": {
+              "wins": 6,
+              "draws": 2,
+              "losses": 2,
+              "averageScored": 1.7,
+              "averageAllowed": 1.1
+            }
+          }
+        ],
+        "headToHeadSample": 3
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "7a566597-01a2-406e-895b-73f199d07d16",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:41:51.107Z",
+        "snapshotId": "espn-normalized-v1:62b1856e485f99604881f575b900604ee90844645b06caf43b5adcfdbae426f9",
+        "reportFingerprint": "ba230fc1a454a0b592bdb0c9451e071d81c013239320ce9c9acb7d910547390c",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "109",
+            "sample": 10,
+            "selected": {
+              "wins": 2,
+              "draws": 2,
+              "losses": 6,
+              "averageScored": 1.4,
+              "averageAllowed": 2
+            }
+          },
+          {
+            "id": "107",
+            "sample": 10,
+            "selected": {
+              "wins": 6,
+              "draws": 2,
+              "losses": 2,
+              "averageScored": 1.7,
+              "averageAllowed": 1.1
+            }
+          }
+        ],
+        "headToHeadSample": 3
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "laliga",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "85",
+        "rightTeamId": "1068",
+        "sample": "20"
+      },
+      "startedAt": "2026-12-28T19:41:56.574Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "e19f57be-e240-4aa1-aee8-4b8d069256ba",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:41:57.055Z",
+        "snapshotId": "espn-normalized-v1:d4732c165d6f5aca6295f04a4c834aefe812dfcb156c22a17f69601178809211",
+        "reportFingerprint": "6bf4dc49cd90259fc069f64a2920da5aec358d6dbab5a4b1f9aaac53883bee78",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "85",
+            "sample": 20,
+            "selected": {
+              "wins": 3,
+              "draws": 9,
+              "losses": 8,
+              "averageScored": 0.9,
+              "averageAllowed": 1.25
+            }
+          },
+          {
+            "id": "1068",
+            "sample": 20,
+            "selected": {
+              "wins": 13,
+              "draws": 2,
+              "losses": 5,
+              "averageScored": 2.05,
+              "averageAllowed": 1.35
+            }
+          }
+        ],
+        "headToHeadSample": 3
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "6bfab71d-f309-4b5d-8e68-ef926d0841bf",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:41:56.842Z",
+        "snapshotId": "espn-normalized-v1:d4732c165d6f5aca6295f04a4c834aefe812dfcb156c22a17f69601178809211",
+        "reportFingerprint": "6bf4dc49cd90259fc069f64a2920da5aec358d6dbab5a4b1f9aaac53883bee78",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "85",
+            "sample": 20,
+            "selected": {
+              "wins": 3,
+              "draws": 9,
+              "losses": 8,
+              "averageScored": 0.9,
+              "averageAllowed": 1.25
+            }
+          },
+          {
+            "id": "1068",
+            "sample": 20,
+            "selected": {
+              "wins": 13,
+              "draws": 2,
+              "losses": 5,
+              "averageScored": 2.05,
+              "averageAllowed": 1.35
+            }
+          }
+        ],
+        "headToHeadSample": 3
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "bundesliga",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "132",
+        "rightTeamId": "137",
+        "sample": "5"
+      },
+      "startedAt": "2026-12-28T19:42:01.911Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "fe47ead4-5ba7-429d-a724-f581dde7c2ee",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:42:02.677Z",
+        "snapshotId": "espn-normalized-v1:e952baada08f7c50ccd63610b5919265929ef05d324a374723ecb3486dcf8e0c",
+        "reportFingerprint": "08fad004028b44dc99c39004821ce527162a48a8e858e53ff3f9a5478672e9b0",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "132",
+            "sample": 5,
+            "selected": {
+              "wins": 2,
+              "draws": 2,
+              "losses": 1,
+              "averageScored": 1,
+              "averageAllowed": 0.8
+            }
+          },
+          {
+            "id": "137",
+            "sample": 5,
+            "selected": {
+              "wins": 1,
+              "draws": 1,
+              "losses": 3,
+              "averageScored": 1.6,
+              "averageAllowed": 2
+            }
+          }
+        ],
+        "headToHeadSample": 3
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "e95ffa77-f652-4890-bd7a-20df3c51c200",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:42:02.496Z",
+        "snapshotId": "espn-normalized-v1:e952baada08f7c50ccd63610b5919265929ef05d324a374723ecb3486dcf8e0c",
+        "reportFingerprint": "08fad004028b44dc99c39004821ce527162a48a8e858e53ff3f9a5478672e9b0",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "132",
+            "sample": 5,
+            "selected": {
+              "wins": 2,
+              "draws": 2,
+              "losses": 1,
+              "averageScored": 1,
+              "averageAllowed": 0.8
+            }
+          },
+          {
+            "id": "137",
+            "sample": 5,
+            "selected": {
+              "wins": 1,
+              "draws": 1,
+              "losses": 3,
+              "averageScored": 1.6,
+              "averageAllowed": 2
+            }
+          }
+        ],
+        "headToHeadSample": 3
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "ligue1",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "160",
+        "rightTeamId": "6851",
+        "sample": "10"
+      },
+      "startedAt": "2026-12-28T19:42:07.345Z",
+      "status": "UNAVAILABLE",
+      "authStatus": 200,
+      "api": {
+        "status": "not_run",
+        "http": null,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "mcp": {
+        "status": "http_error",
+        "http": 503,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "matches": null,
+      "differingFields": null,
+      "cpuLog": {
+        "timestamp": "2026-12-28T19:42:07.580Z",
+        "message": "Worker exceeded CPU time limit.",
+        "error": "Worker exceeded CPU time limit.",
+        "trigger": "POST /mcp",
+        "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+      }
+    },
+    {
+      "request": {
+        "league": "ligamx",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "219",
+        "rightTeamId": "218",
+        "sample": "20"
+      },
+      "startedAt": "2026-12-28T19:42:12.827Z",
+      "status": "UNAVAILABLE",
+      "authStatus": 200,
+      "api": {
+        "status": "not_run",
+        "http": null,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "mcp": {
+        "status": "http_error",
+        "http": 503,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "matches": null,
+      "differingFields": null,
+      "cpuLog": {
+        "timestamp": "2026-12-28T19:42:13.045Z",
+        "message": "Worker exceeded CPU time limit.",
+        "error": "Worker exceeded CPU time limit.",
+        "trigger": "POST /mcp",
+        "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+      }
+    },
+    {
+      "request": {
+        "league": "mls",
+        "kind": "deep_dive_teams",
+        "leftTeamId": "9727",
+        "rightTeamId": "189",
+        "sample": "5"
+      },
+      "startedAt": "2026-12-28T19:42:18.410Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "2c8e6dde-b70c-4926-95cf-42cdec633d59",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:42:18.796Z",
+        "snapshotId": "espn-normalized-v1:0de3f3cd8b86ea5fbf119702f687c42b772ce9c74cd354d73f458010a6f3d56f",
+        "reportFingerprint": "5a4a752e77dcc0cddc9c8b188fde5856ec55e181682a220d8addd223af689e20",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "9727",
+            "sample": 5,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 0,
+              "averageScored": 2,
+              "averageAllowed": 0.4
+            }
+          },
+          {
+            "id": "189",
+            "sample": 5,
+            "selected": {
+              "wins": 3,
+              "draws": 0,
+              "losses": 2,
+              "averageScored": 1.2,
+              "averageAllowed": 0.8
+            }
+          }
+        ],
+        "headToHeadSample": 1
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "cdb263a7-7c60-40f3-aac9-08950d0a531b",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:42:18.615Z",
+        "snapshotId": "espn-normalized-v1:0de3f3cd8b86ea5fbf119702f687c42b772ce9c74cd354d73f458010a6f3d56f",
+        "reportFingerprint": "5a4a752e77dcc0cddc9c8b188fde5856ec55e181682a220d8addd223af689e20",
+        "modelVersion": "historical-lean-v1",
+        "historyPartial": false,
+        "coverage": "partial",
+        "teams": [
+          {
+            "id": "9727",
+            "sample": 5,
+            "selected": {
+              "wins": 5,
+              "draws": 0,
+              "losses": 0,
+              "averageScored": 2,
+              "averageAllowed": 0.4
+            }
+          },
+          {
+            "id": "189",
+            "sample": 5,
+            "selected": {
+              "wins": 3,
+              "draws": 0,
+              "losses": 2,
+              "averageScored": 1.2,
+              "averageAllowed": 0.8
+            }
+          }
+        ],
+        "headToHeadSample": 1
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "nba",
+        "kind": "analyze_matchup",
+        "eventId": "401910207"
+      },
+      "startedAt": "2026-12-28T19:42:33.841Z",
+      "status": "UNAVAILABLE",
+      "authStatus": 200,
+      "api": {
+        "status": "not_run",
+        "http": null,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "mcp": {
+        "status": "http_error",
+        "http": 503,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "matches": null,
+      "differingFields": null,
+      "cpuLog": {
+        "timestamp": "2026-12-28T19:42:33.995Z",
+        "message": "Worker exceeded CPU time limit.",
+        "error": "Worker exceeded CPU time limit.",
+        "trigger": "POST /mcp",
+        "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+      }
+    },
+    {
+      "request": {
+        "league": "nfl",
+        "kind": "analyze_matchup",
+        "eventId": "401873146"
+      },
+      "startedAt": "2026-12-28T19:42:37.381Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "5d3003b6-5973-4246-84fd-4c48fd383ea7",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:42:37.872Z",
+        "snapshotId": "espn-normalized-v1:a6c72132dd0dccc00038f81122188accea865c4e470fbb11b566429baa2b208f",
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": false,
+        "coverage": null,
+        "teams": [
+          {
+            "id": "1",
+            "sample": 5
+          },
+          {
+            "id": "27",
+            "sample": 5
+          }
+        ],
+        "headToHeadSample": 5
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "812e149d-cf8e-459e-958b-675af6035734",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:42:37.595Z",
+        "snapshotId": "espn-normalized-v1:a6c72132dd0dccc00038f81122188accea865c4e470fbb11b566429baa2b208f",
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": false,
+        "coverage": null,
+        "teams": [
+          {
+            "id": "1",
+            "sample": 5
+          },
+          {
+            "id": "27",
+            "sample": 5
+          }
+        ],
+        "headToHeadSample": 5
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": null,
+        "fingerprint": null,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    },
+    {
+      "request": {
+        "league": "nhl",
+        "kind": "analyze_matchup",
+        "eventId": "401893012"
+      },
+      "startedAt": "2026-12-28T19:42:40.712Z",
+      "status": "UNAVAILABLE",
+      "authStatus": 200,
+      "api": {
+        "status": "not_run",
+        "http": null,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "mcp": {
+        "status": "http_error",
+        "http": 503,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "matches": null,
+      "differingFields": null,
+      "cpuLog": {
+        "timestamp": "2026-12-28T19:42:40.856Z",
+        "message": "Worker exceeded CPU time limit.",
+        "error": "Worker exceeded CPU time limit.",
+        "trigger": "POST /mcp",
+        "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+      }
+    },
+    {
+      "request": {
+        "league": "mlb",
+        "kind": "analyze_matchup",
+        "eventId": "401897386"
+      },
+      "startedAt": "2026-12-28T19:42:44.419Z",
+      "status": "UNAVAILABLE",
+      "authStatus": 200,
+      "api": {
+        "status": "not_run",
+        "http": null,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "mcp": {
+        "status": "http_error",
+        "http": 503,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "matches": null,
+      "differingFields": null,
+      "cpuLog": {
+        "timestamp": "2026-12-28T19:42:44.545Z",
+        "message": "Worker exceeded CPU time limit.",
+        "error": "Worker exceeded CPU time limit.",
+        "trigger": "POST /mcp",
+        "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+      }
+    },
+    {
+      "request": {
+        "league": "wnba",
+        "kind": "analyze_matchup",
+        "eventId": "401857080"
+      },
+      "startedAt": "2026-12-28T19:42:47.792Z",
+      "status": "UNAVAILABLE",
+      "authStatus": 200,
+      "api": {
+        "status": "not_run",
+        "http": null,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "mcp": {
+        "status": "http_error",
+        "http": 503,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "matches": null,
+      "differingFields": null,
+      "cpuLog": {
+        "timestamp": "2026-12-28T19:42:47.952Z",
+        "message": "Worker exceeded CPU time limit.",
+        "error": "Worker exceeded CPU time limit.",
+        "trigger": "POST /mcp",
+        "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+      }
+    },
+    {
+      "request": {
+        "league": "ncaaf",
+        "kind": "analyze_matchup",
+        "eventId": "401874423"
+      },
+      "startedAt": "2026-12-28T19:42:51.819Z",
+      "status": "UNAVAILABLE",
+      "authStatus": 200,
+      "api": {
+        "status": "not_run",
+        "http": null,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "mcp": {
+        "status": "http_error",
+        "http": 503,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "matches": null,
+      "differingFields": null,
+      "cpuLog": {
+        "timestamp": "2026-12-28T19:42:51.924Z",
+        "message": "Worker exceeded CPU time limit.",
+        "error": "Worker exceeded CPU time limit.",
+        "trigger": "POST /mcp",
+        "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+      }
+    },
+    {
+      "request": {
+        "league": "ncaam",
+        "kind": "analyze_matchup",
+        "eventId": "401909692"
+      },
+      "startedAt": "2026-12-28T19:42:55.092Z",
+      "status": "UNAVAILABLE",
+      "authStatus": 200,
+      "api": {
+        "status": "not_run",
+        "http": null,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "mcp": {
+        "status": "http_error",
+        "http": 503,
+        "requestId": null,
+        "source": null,
+        "fetchedAt": null,
+        "snapshotId": null,
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": null,
+        "coverage": null,
+        "teams": null,
+        "headToHeadSample": null
+      },
+      "matches": null,
+      "differingFields": null,
+      "cpuLog": {
+        "timestamp": "2026-12-28T19:42:55.262Z",
+        "message": "Worker exceeded CPU time limit.",
+        "error": "Worker exceeded CPU time limit.",
+        "trigger": "POST /mcp",
+        "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+      }
+    },
+    {
+      "request": {
+        "league": "ncaav",
+        "kind": "analyze_matchup",
+        "eventId": "401933362"
+      },
+      "startedAt": "2026-12-28T19:42:58.465Z",
+      "status": "MATCH",
+      "authStatus": 200,
+      "api": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "b0aed994-103a-4170-a5fb-77dd018035b1",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:42:59.286Z",
+        "snapshotId": "espn-normalized-v1:b0ab0e8b37eecfd9ce7dd1372e38f59a8dc37c63de1da51970cedf9cff042a12",
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": false,
+        "coverage": null,
+        "teams": [
+          {
+            "id": "221",
+            "sample": 5
+          },
+          {
+            "id": "97",
+            "sample": 5
+          }
+        ],
+        "headToHeadSample": 3
+      },
+      "mcp": {
+        "status": "ok",
+        "http": 200,
+        "requestId": "4ce6bd6d-7983-489d-9a55-56434339bd1f",
+        "source": "ESPN",
+        "fetchedAt": "2026-12-28T19:42:58.843Z",
+        "snapshotId": "espn-normalized-v1:b0ab0e8b37eecfd9ce7dd1372e38f59a8dc37c63de1da51970cedf9cff042a12",
+        "reportFingerprint": null,
+        "modelVersion": null,
+        "historyPartial": false,
+        "coverage": null,
+        "teams": [
+          {
+            "id": "221",
+            "sample": 5
+          },
+          {
+            "id": "97",
+            "sample": 5
+          }
+        ],
+        "headToHeadSample": 3
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": null,
+        "fingerprint": null,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      },
+      "differingFields": [],
+      "cpuLog": null
+    }
+  ],
+  "installedConnectorSpotChecks": [
+    {
+      "kind": "analyze_matchup",
+      "request": {
+        "league": "nba",
+        "eventId": "401910207"
+      },
+      "startedAt": "2026-12-28T19:43:55.187Z",
+      "success": false,
+      "snapshotId": null,
+      "reportFingerprint": null,
+      "modelVersion": null,
+      "coverage": null,
+      "error": "MCP -32603 Internal error",
+      "relatedCpuLogs": [
+        {
+          "timestamp": "2026-12-28T19:43:56.202Z",
+          "message": "Worker exceeded CPU time limit.",
+          "trigger": "POST /mcp",
+          "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+        }
+      ]
+    },
+    {
+      "kind": "deep_dive_teams",
+      "request": {
+        "league": "wnba",
+        "leftTeamId": "3",
+        "rightTeamId": "6",
+        "sample": 10
+      },
+      "startedAt": "2026-12-28T19:44:01.294Z",
+      "success": false,
+      "snapshotId": null,
+      "reportFingerprint": null,
+      "modelVersion": null,
+      "coverage": null,
+      "error": "MCP -32603 Internal error",
+      "relatedCpuLogs": [
+        {
+          "timestamp": "2026-12-28T19:44:02.265Z",
+          "message": "Worker exceeded CPU time limit.",
+          "trigger": "POST /mcp",
+          "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+        },
+        {
+          "timestamp": "2026-12-28T19:44:02.265Z",
+          "message": "Worker exceeded CPU time limit.",
+          "trigger": "POST /mcp",
+          "version": "f63b9b4c-65ae-4e57-a6a4-d480ecc7ec60"
+        }
+      ]
+    },
+    {
+      "kind": "deep_dive_matchup",
+      "request": {
+        "league": "ligamx",
+        "eventId": "401938872"
+      },
+      "startedAt": "2026-12-28T19:44:07.396Z",
+      "success": true,
+      "snapshotId": "espn-normalized-v1:9c11f2666149a078383b46bdea886dda5bbd0f472fb8eb55e611f338713ee304",
+      "reportFingerprint": "a3ab78f9b7b76fe1e6a74c9c4c6268308d70738d6848eee26a8a13562600328b",
+      "modelVersion": "historical-lean-v1",
+      "coverage": "partial",
+      "error": null,
+      "relatedCpuLogs": []
+    }
+  ],
+  "postSmoke": {
+    "startedAt": "2026-12-28T19:44:35.906Z",
+    "status": "PASS",
+    "health": {
+      "http": 200,
+      "requestId": "67432134-19b5-4412-b42f-9503dbb7583f",
+      "status": "ok",
+      "backgroundScanning": false
+    },
+    "auth": {
+      "http": 200,
+      "requestId": "e1316674-d095-4da6-a0b7-2d9d6c6123da",
+      "status": "ok"
+    },
+    "mcp": {
+      "http": 200,
+      "requestId": "e8d9da00-52c0-4686-92e9-707b7ca41d0a",
+      "status": "ok",
+      "authenticated": true,
+      "events": 4,
+      "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261228&limit=100",
+      "fetchedAt": "2026-12-28T19:44:36.007Z"
+    },
+    "coverage": "An authenticated successful scoreboard response is required for PASS. Missing credentials are not an outage. Empty events are not proof of no fixtures."
+  },
+  "unrelatedOperationalFinding": {
+    "cron": "*/2 * * * *",
+    "createdOn": "2026-11-02T00:40:20.443494Z",
+    "error": "Handler does not export a scheduled() function",
+    "observedAt": "2026-12-28T19:40:36.707Z",
+    "action": "none; separate owner-approved infrastructure cleanup"
+  }
+}
