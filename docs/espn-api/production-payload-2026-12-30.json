@@ -1,0 +1,1190 @@
+{
+  "main": "e4f49b069133e36e4f6e20deb2a26f0d6de3fe8f",
+  "build": "36a631ca-c31b-4ccb-9b0c-cecad5fb1bba",
+  "originalVersion": "e601f702-8d57-400c-b578-f3ce3b15fe1c",
+  "originalDeployment": "1a49e3bd-a385-4782-96d7-c00bf34edd97",
+  "window": {
+    "start": "2026-12-30T22:46:21.795Z",
+    "end": "2026-12-30T22:46:54.163Z",
+    "enabledVersion": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+    "enabledDeployment": "a8047f28-68c6-41ff-acdc-012e1c64f5ad",
+    "restoredVersion": "e9bd199b-a779-493c-93cb-02e0db176254",
+    "restoredDeployment": "dafa4bd5-5489-40a9-bd9c-385014619dc2",
+    "etag": "f3b55efe7ddbef635e492397beb190133554af1de6f6f09d8254651851a781be",
+    "etagMatch": true,
+    "bindingsMatch": true,
+    "runtimeMatch": true,
+    "exactOriginal": true,
+    "flagAbsent": true,
+    "secretsMatch": true,
+    "cronCount": 0,
+    "observability": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "redact_query_string": true,
+      "logs": {
+        "enabled": true,
+        "head_sampling_rate": 1,
+        "persist": true,
+        "invocation_logs": false
+      },
+      "traces": {
+        "enabled": false,
+        "persist": true,
+        "head_sampling_rate": 1
+      }
+    }
+  },
+  "pairs": [
+    {
+      "input": {
+        "kind": "deep_dive_matchup",
+        "league": "seriea",
+        "eventId": "401874836"
+      },
+      "startedAt": "2026-12-30T22:46:27.309Z",
+      "status": "MATCH",
+      "api": {
+        "http": 200,
+        "requestId": "72835ffa-f856-432b-824e-d2e590aed642",
+        "snapshotId": "espn-normalized-v1:64ffd8fce5cf750b85bba632e632fe8d68d22c1b5018f143d669bb528a3354cf",
+        "reportFingerprint": "b6fb4cf6a5c80d785b6f53e6dc2a8389fe17426bb551f2ded4e8f05da3960e08"
+      },
+      "mcp": {
+        "http": 200,
+        "requestId": "db454371-5107-4509-875c-a527e41a055d",
+        "snapshotId": "espn-normalized-v1:64ffd8fce5cf750b85bba632e632fe8d68d22c1b5018f143d669bb528a3354cf",
+        "reportFingerprint": "b6fb4cf6a5c80d785b6f53e6dc2a8389fe17426bb551f2ded4e8f05da3960e08"
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      }
+    },
+    {
+      "input": {
+        "kind": "deep_dive_matchup",
+        "league": "champions",
+        "eventId": "401915367"
+      },
+      "startedAt": "2026-12-30T22:46:33.107Z",
+      "status": "MATCH",
+      "api": {
+        "http": 200,
+        "requestId": "cce7d63a-0f02-45ac-a734-fd466097ffcb",
+        "snapshotId": "espn-normalized-v1:a3bfe3435b42d8841f3fc3290ba79d7d114db68f73dedf0f6dc91018734a43c1",
+        "reportFingerprint": "a254c0206ff901e82d696e98e9af756981d48c432dfd60e6e88e3a5f275e54d0"
+      },
+      "mcp": {
+        "http": 200,
+        "requestId": "b0666340-ef8a-47da-993c-d6f5c99abbfe",
+        "snapshotId": "espn-normalized-v1:a3bfe3435b42d8841f3fc3290ba79d7d114db68f73dedf0f6dc91018734a43c1",
+        "reportFingerprint": "a254c0206ff901e82d696e98e9af756981d48c432dfd60e6e88e3a5f275e54d0"
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      }
+    },
+    {
+      "input": {
+        "kind": "deep_dive_matchup",
+        "league": "laliga",
+        "eventId": "401882764"
+      },
+      "startedAt": "2026-12-30T22:46:38.844Z",
+      "status": "MATCH",
+      "api": {
+        "http": 200,
+        "requestId": "d4abd562-3649-48e4-9663-ecdb69df0c97",
+        "snapshotId": "espn-normalized-v1:775a853b7666a136f737b81a86a71f819a90363a2bcb77933888ac7f1250081a",
+        "reportFingerprint": "2311ff66cf44de94d78176613093fadfcc2a76094791586461769ec1c6d6bce9"
+      },
+      "mcp": {
+        "http": 200,
+        "requestId": "54bda54c-a0b2-43e0-84ff-d9f215f55e79",
+        "snapshotId": "espn-normalized-v1:775a853b7666a136f737b81a86a71f819a90363a2bcb77933888ac7f1250081a",
+        "reportFingerprint": "2311ff66cf44de94d78176613093fadfcc2a76094791586461769ec1c6d6bce9"
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": true,
+        "fingerprint": true,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      }
+    },
+    {
+      "input": {
+        "kind": "analyze_matchup",
+        "league": "ncaam",
+        "eventId": "401909692"
+      },
+      "startedAt": "2026-12-30T22:46:44.406Z",
+      "status": "MATCH",
+      "api": {
+        "http": 200,
+        "requestId": "d651d101-17ee-4a71-9075-37296bba4ad0",
+        "snapshotId": "espn-normalized-v1:b4441c5783550f42266ec29a4b77ce63a1d1163a424b5881d8ddaa26c3a13936",
+        "reportFingerprint": null
+      },
+      "mcp": {
+        "http": 200,
+        "requestId": "b120a8c6-a9d2-40eb-bcd5-aac16fe1d2f2",
+        "snapshotId": "espn-normalized-v1:b4441c5783550f42266ec29a4b77ce63a1d1163a424b5881d8ddaa26c3a13936",
+        "reportFingerprint": null
+      },
+      "matches": {
+        "teams": true,
+        "snapshot": true,
+        "model": null,
+        "fingerprint": null,
+        "teamStatistics": true,
+        "headToHead": true,
+        "normalizedReport": true
+      }
+    }
+  ],
+  "invocations": [
+    {
+      "league": "seriea",
+      "transport": "api",
+      "requestId": "72835ffa-f856-432b-824e-d2e590aed642",
+      "readCount": 7,
+      "stageRows": 21,
+      "parsedBytes": 1498495,
+      "oversize": [],
+      "cpuMs": 36,
+      "wallMs": 542,
+      "invocationVersion": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+      "allStagesComplete": true
+    },
+    {
+      "league": "seriea",
+      "transport": "mcp",
+      "requestId": "db454371-5107-4509-875c-a527e41a055d",
+      "readCount": 7,
+      "stageRows": 21,
+      "parsedBytes": 1498495,
+      "oversize": [],
+      "cpuMs": 47,
+      "wallMs": 452,
+      "invocationVersion": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+      "allStagesComplete": true
+    },
+    {
+      "league": "champions",
+      "transport": "api",
+      "requestId": "cce7d63a-0f02-45ac-a734-fd466097ffcb",
+      "readCount": 7,
+      "stageRows": 21,
+      "parsedBytes": 1003081,
+      "oversize": [],
+      "cpuMs": 38,
+      "wallMs": 330,
+      "invocationVersion": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+      "allStagesComplete": true
+    },
+    {
+      "league": "champions",
+      "transport": "mcp",
+      "requestId": "b0666340-ef8a-47da-993c-d6f5c99abbfe",
+      "readCount": 7,
+      "stageRows": 21,
+      "parsedBytes": 1003081,
+      "oversize": [],
+      "cpuMs": 36,
+      "wallMs": 433,
+      "invocationVersion": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+      "allStagesComplete": true
+    },
+    {
+      "league": "laliga",
+      "transport": "api",
+      "requestId": "d4abd562-3649-48e4-9663-ecdb69df0c97",
+      "readCount": 7,
+      "stageRows": 21,
+      "parsedBytes": 1560410,
+      "oversize": [],
+      "cpuMs": 42,
+      "wallMs": 331,
+      "invocationVersion": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+      "allStagesComplete": true
+    },
+    {
+      "league": "laliga",
+      "transport": "mcp",
+      "requestId": "54bda54c-a0b2-43e0-84ff-d9f215f55e79",
+      "readCount": 7,
+      "stageRows": 21,
+      "parsedBytes": 1560410,
+      "oversize": [],
+      "cpuMs": 42,
+      "wallMs": 305,
+      "invocationVersion": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+      "allStagesComplete": true
+    },
+    {
+      "league": "ncaam",
+      "transport": "api",
+      "requestId": "d651d101-17ee-4a71-9075-37296bba4ad0",
+      "readCount": 8,
+      "stageRows": 22,
+      "parsedBytes": 2410108,
+      "oversize": [
+        {
+          "operation": "standings",
+          "cap": 4194304,
+          "http": 200
+        }
+      ],
+      "cpuMs": 87,
+      "wallMs": 303,
+      "invocationVersion": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+      "allStagesComplete": true
+    },
+    {
+      "league": "ncaam",
+      "transport": "mcp",
+      "requestId": "b120a8c6-a9d2-40eb-bcd5-aac16fe1d2f2",
+      "readCount": 8,
+      "stageRows": 22,
+      "parsedBytes": 2410108,
+      "oversize": [
+        {
+          "operation": "standings",
+          "cap": 4194304,
+          "http": 200
+        }
+      ],
+      "cpuMs": 93,
+      "wallMs": 526,
+      "invocationVersion": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+      "allStagesComplete": true
+    }
+  ],
+  "readGroups": [
+    {
+      "id": "72835ffa-f856-432b-824e-d2e590aed642",
+      "stageRows": 21,
+      "reads": [
+        {
+          "index": 1,
+          "operation": "summary",
+          "payloadBytes": 460341,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "2231f9010e4dc2447d8fe917001dc95f"
+        },
+        {
+          "index": 2,
+          "operation": "standings",
+          "payloadBytes": 68562,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "2231f9010e4dc2447d8fe917001dc95f"
+        },
+        {
+          "index": 3,
+          "operation": "injuries",
+          "payloadBytes": 178,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "2231f9010e4dc2447d8fe917001dc95f"
+        },
+        {
+          "index": 4,
+          "operation": "schedule",
+          "payloadBytes": 145287,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "2231f9010e4dc2447d8fe917001dc95f"
+        },
+        {
+          "index": 5,
+          "operation": "schedule",
+          "payloadBytes": 340331,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "2231f9010e4dc2447d8fe917001dc95f"
+        },
+        {
+          "index": 6,
+          "operation": "schedule",
+          "payloadBytes": 144899,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "2231f9010e4dc2447d8fe917001dc95f"
+        },
+        {
+          "index": 7,
+          "operation": "schedule",
+          "payloadBytes": 338897,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "2231f9010e4dc2447d8fe917001dc95f"
+        }
+      ]
+    },
+    {
+      "id": "db454371-5107-4509-875c-a527e41a055d",
+      "stageRows": 21,
+      "reads": [
+        {
+          "index": 1,
+          "operation": "summary",
+          "payloadBytes": 460341,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "19d4fb3ee41b56f1c6350ff6c283c600"
+        },
+        {
+          "index": 2,
+          "operation": "standings",
+          "payloadBytes": 68562,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "19d4fb3ee41b56f1c6350ff6c283c600"
+        },
+        {
+          "index": 3,
+          "operation": "injuries",
+          "payloadBytes": 178,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "19d4fb3ee41b56f1c6350ff6c283c600"
+        },
+        {
+          "index": 4,
+          "operation": "schedule",
+          "payloadBytes": 145287,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "19d4fb3ee41b56f1c6350ff6c283c600"
+        },
+        {
+          "index": 5,
+          "operation": "schedule",
+          "payloadBytes": 340331,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "19d4fb3ee41b56f1c6350ff6c283c600"
+        },
+        {
+          "index": 6,
+          "operation": "schedule",
+          "payloadBytes": 144899,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "19d4fb3ee41b56f1c6350ff6c283c600"
+        },
+        {
+          "index": 7,
+          "operation": "schedule",
+          "payloadBytes": 338897,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "19d4fb3ee41b56f1c6350ff6c283c600"
+        }
+      ]
+    },
+    {
+      "id": "cce7d63a-0f02-45ac-a734-fd466097ffcb",
+      "stageRows": 21,
+      "reads": [
+        {
+          "index": 1,
+          "operation": "summary",
+          "payloadBytes": 476184,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "f2db22a1567a24cb2ba0a1ecd6b155ec"
+        },
+        {
+          "index": 2,
+          "operation": "standings",
+          "payloadBytes": 143602,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "f2db22a1567a24cb2ba0a1ecd6b155ec"
+        },
+        {
+          "index": 3,
+          "operation": "injuries",
+          "payloadBytes": 173,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "f2db22a1567a24cb2ba0a1ecd6b155ec"
+        },
+        {
+          "index": 4,
+          "operation": "schedule",
+          "payloadBytes": 56683,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "f2db22a1567a24cb2ba0a1ecd6b155ec"
+        },
+        {
+          "index": 5,
+          "operation": "schedule",
+          "payloadBytes": 139360,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "f2db22a1567a24cb2ba0a1ecd6b155ec"
+        },
+        {
+          "index": 6,
+          "operation": "schedule",
+          "payloadBytes": 56710,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "f2db22a1567a24cb2ba0a1ecd6b155ec"
+        },
+        {
+          "index": 7,
+          "operation": "schedule",
+          "payloadBytes": 130369,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "f2db22a1567a24cb2ba0a1ecd6b155ec"
+        }
+      ]
+    },
+    {
+      "id": "b0666340-ef8a-47da-993c-d6f5c99abbfe",
+      "stageRows": 21,
+      "reads": [
+        {
+          "index": 1,
+          "operation": "summary",
+          "payloadBytes": 476184,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "d19834b05657ece7a329019a07ccbc4d"
+        },
+        {
+          "index": 2,
+          "operation": "standings",
+          "payloadBytes": 143602,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "d19834b05657ece7a329019a07ccbc4d"
+        },
+        {
+          "index": 3,
+          "operation": "injuries",
+          "payloadBytes": 173,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "d19834b05657ece7a329019a07ccbc4d"
+        },
+        {
+          "index": 4,
+          "operation": "schedule",
+          "payloadBytes": 56683,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "d19834b05657ece7a329019a07ccbc4d"
+        },
+        {
+          "index": 5,
+          "operation": "schedule",
+          "payloadBytes": 139360,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "d19834b05657ece7a329019a07ccbc4d"
+        },
+        {
+          "index": 6,
+          "operation": "schedule",
+          "payloadBytes": 56710,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "d19834b05657ece7a329019a07ccbc4d"
+        },
+        {
+          "index": 7,
+          "operation": "schedule",
+          "payloadBytes": 130369,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "d19834b05657ece7a329019a07ccbc4d"
+        }
+      ]
+    },
+    {
+      "id": "d4abd562-3649-48e4-9663-ecdb69df0c97",
+      "stageRows": 21,
+      "reads": [
+        {
+          "index": 1,
+          "operation": "summary",
+          "payloadBytes": 425866,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "82c2768e95ce1a959c311abaa9e0444c"
+        },
+        {
+          "index": 2,
+          "operation": "standings",
+          "payloadBytes": 68521,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "82c2768e95ce1a959c311abaa9e0444c"
+        },
+        {
+          "index": 3,
+          "operation": "injuries",
+          "payloadBytes": 168,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "82c2768e95ce1a959c311abaa9e0444c"
+        },
+        {
+          "index": 4,
+          "operation": "schedule",
+          "payloadBytes": 162452,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "82c2768e95ce1a959c311abaa9e0444c"
+        },
+        {
+          "index": 5,
+          "operation": "schedule",
+          "payloadBytes": 359246,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "82c2768e95ce1a959c311abaa9e0444c"
+        },
+        {
+          "index": 6,
+          "operation": "schedule",
+          "payloadBytes": 176641,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "82c2768e95ce1a959c311abaa9e0444c"
+        },
+        {
+          "index": 7,
+          "operation": "schedule",
+          "payloadBytes": 367516,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "82c2768e95ce1a959c311abaa9e0444c"
+        }
+      ]
+    },
+    {
+      "id": "54bda54c-a0b2-43e0-84ff-d9f215f55e79",
+      "stageRows": 21,
+      "reads": [
+        {
+          "index": 1,
+          "operation": "summary",
+          "payloadBytes": 425866,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "7adfbd4581918069ef65ce524be5b3bf"
+        },
+        {
+          "index": 2,
+          "operation": "standings",
+          "payloadBytes": 68521,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "7adfbd4581918069ef65ce524be5b3bf"
+        },
+        {
+          "index": 3,
+          "operation": "injuries",
+          "payloadBytes": 168,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "7adfbd4581918069ef65ce524be5b3bf"
+        },
+        {
+          "index": 4,
+          "operation": "schedule",
+          "payloadBytes": 162452,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "7adfbd4581918069ef65ce524be5b3bf"
+        },
+        {
+          "index": 5,
+          "operation": "schedule",
+          "payloadBytes": 359246,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "7adfbd4581918069ef65ce524be5b3bf"
+        },
+        {
+          "index": 6,
+          "operation": "schedule",
+          "payloadBytes": 176641,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "7adfbd4581918069ef65ce524be5b3bf"
+        },
+        {
+          "index": 7,
+          "operation": "schedule",
+          "payloadBytes": 367516,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "7adfbd4581918069ef65ce524be5b3bf"
+        }
+      ]
+    },
+    {
+      "id": "d651d101-17ee-4a71-9075-37296bba4ad0",
+      "stageRows": 22,
+      "reads": [
+        {
+          "index": 1,
+          "operation": "summary",
+          "payloadBytes": 360890,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "d030b47e9f01c1f84b40b6f9ce4eb1ef"
+        },
+        {
+          "index": 2,
+          "operation": "standings",
+          "payloadBytes": null,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "oversize"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "d030b47e9f01c1f84b40b6f9ce4eb1ef"
+        },
+        {
+          "index": 3,
+          "operation": "rankings",
+          "payloadBytes": 141254,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "d030b47e9f01c1f84b40b6f9ce4eb1ef"
+        },
+        {
+          "index": 4,
+          "operation": "injuries",
+          "payloadBytes": 149,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "d030b47e9f01c1f84b40b6f9ce4eb1ef"
+        },
+        {
+          "index": 5,
+          "operation": "schedule",
+          "payloadBytes": 385764,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "d030b47e9f01c1f84b40b6f9ce4eb1ef"
+        },
+        {
+          "index": 6,
+          "operation": "schedule",
+          "payloadBytes": 542492,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "d030b47e9f01c1f84b40b6f9ce4eb1ef"
+        },
+        {
+          "index": 7,
+          "operation": "schedule",
+          "payloadBytes": 400436,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "d030b47e9f01c1f84b40b6f9ce4eb1ef"
+        },
+        {
+          "index": 8,
+          "operation": "schedule",
+          "payloadBytes": 579123,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "d030b47e9f01c1f84b40b6f9ce4eb1ef"
+        }
+      ]
+    },
+    {
+      "id": "b120a8c6-a9d2-40eb-bcd5-aac16fe1d2f2",
+      "stageRows": 22,
+      "reads": [
+        {
+          "index": 1,
+          "operation": "summary",
+          "payloadBytes": 360890,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "38ca9028e8e9c2900817b72b242e4a06"
+        },
+        {
+          "index": 2,
+          "operation": "standings",
+          "payloadBytes": null,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "oversize"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "38ca9028e8e9c2900817b72b242e4a06"
+        },
+        {
+          "index": 3,
+          "operation": "rankings",
+          "payloadBytes": 141254,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "38ca9028e8e9c2900817b72b242e4a06"
+        },
+        {
+          "index": 4,
+          "operation": "injuries",
+          "payloadBytes": 149,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "38ca9028e8e9c2900817b72b242e4a06"
+        },
+        {
+          "index": 5,
+          "operation": "schedule",
+          "payloadBytes": 385764,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "38ca9028e8e9c2900817b72b242e4a06"
+        },
+        {
+          "index": 6,
+          "operation": "schedule",
+          "payloadBytes": 542492,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "38ca9028e8e9c2900817b72b242e4a06"
+        },
+        {
+          "index": 7,
+          "operation": "schedule",
+          "payloadBytes": 400436,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "38ca9028e8e9c2900817b72b242e4a06"
+        },
+        {
+          "index": 8,
+          "operation": "schedule",
+          "payloadBytes": 579123,
+          "limitBytes": 4194304,
+          "httpStatus": 200,
+          "stages": [
+            "parse_end",
+            "parse_start",
+            "body_ready"
+          ],
+          "version": "f646de51-5f8f-4d47-80f2-10b5e18b6160",
+          "platformRequestId": "38ca9028e8e9c2900817b72b242e4a06"
+        }
+      ]
+    }
+  ],
+  "verifiedScopedProvider": {
+    "eventId": "401909692",
+    "observation": "direct public ESPN JSON read at approximately 22:49–22:50 UTC; UTF-8 byte count of rendered raw response text, not Workers CPU measurement",
+    "summaryConferenceIds": [
+      {
+        "teamId": "2641",
+        "group": "8",
+        "parent": "50",
+        "isConference": true
+      },
+      {
+        "teamId": "150",
+        "group": "2",
+        "parent": "50",
+        "isConference": true
+      }
+    ],
+    "teamProfileSample": {
+      "teamId": "2641",
+      "group": "8",
+      "parent": "50",
+      "isConference": true
+    },
+    "scoped": [
+      {
+        "group": "2",
+        "name": "Atlantic Coast Conference",
+        "teamId": "150",
+        "entries": 18,
+        "record": "11-2",
+        "utf8Bytes": 319393
+      },
+      {
+        "group": "8",
+        "name": "Big 12 Conference",
+        "teamId": "2641",
+        "entries": 16,
+        "record": "10-3",
+        "utf8Bytes": 285554
+      }
+    ],
+    "totalBytes": 604947,
+    "unscopedLimit": 4194304,
+    "unscopedActualBytes": null
+  },
+  "postCleanupSmoke": {
+    "startedAt": "2026-12-30T22:51:58.615Z",
+    "status": "PASS",
+    "health": 200,
+    "auth": 200,
+    "mcp": 200,
+    "events": 6,
+    "backgroundScanning": false
+  }
+}
