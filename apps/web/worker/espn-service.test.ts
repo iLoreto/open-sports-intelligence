@@ -153,3 +153,29 @@ test('shared dedicated team adapter matches gateway injury contract for measured
   if(a.ok){assert.equal(b.source,a.value.source);assert.deepEqual(b.data,a.value.data);}
  }
 });
+
+test('payload observer preserves parse, size limits and profile isolation',async()=>{
+ const sampleUrl='https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=100';
+ const stages: {stage:string;payloadBytes:number|null;limitBytes:number;httpStatus:number}[]=[];
+ const observer=(row:typeof stages[number])=>{stages.push(row);};
+ const original={name:'Montréal 🏒'};
+ const bytes=new TextEncoder().encode(JSON.stringify(original));
+ const fetcher=async()=>new Response(bytes);
+ assert.deepEqual(await fetchEspnJson(sampleUrl,fetcher,'web-analysis',undefined,observer),original);
+ assert.deepEqual(stages.map(r=>r.stage),['body_ready','parse_start','parse_end']);
+ assert.ok(stages.every(r=>r.payloadBytes===bytes.byteLength&&r.limitBytes===4*1024*1024));
+ stages.length=0;
+ assert.deepEqual(await fetchEspnJson(sampleUrl,fetcher,'gateway',undefined,observer),original);
+ assert.equal(stages.length,0);
+ assert.deepEqual(await fetchEspnJson(sampleUrl,fetcher,'web-analysis',undefined,()=>{throw Error('observer unavailable');}),original);
+ await assert.rejects(fetchEspnJson(sampleUrl,async()=>new Response('{private malformed'),'web-analysis',undefined,observer),e=>e instanceof EspnResponseError&&e.kind==='invalid_json');
+ assert.deepEqual(stages.map(r=>r.stage),['body_ready','parse_start','parse_error']);
+ stages.length=0;
+ await assert.rejects(fetchEspnJson(sampleUrl,async()=>new Response(new Uint8Array(4*1024*1024+1)),'web-analysis',undefined,observer),e=>e instanceof EspnResponseError&&e.kind==='oversize');
+ assert.deepEqual(stages.map(r=>[r.stage,r.payloadBytes]),[['oversize',null]]);
+ stages.length=0;
+ const denied=new Response('private error',{status:403});
+ await assert.rejects(fetchEspnJson(sampleUrl,async()=>denied,'web-analysis',undefined,observer),e=>e instanceof EspnResponseError&&e.kind==='http'&&e.status===403);
+ assert.deepEqual(stages.map(r=>[r.stage,r.payloadBytes]),[['http_error',null]]);
+ assert.equal(denied.bodyUsed,false);
+});
