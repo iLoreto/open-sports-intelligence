@@ -140,3 +140,91 @@ test('Worker API and authorized MCP use the same opt-in probe on all three analy
     assert.deepEqual(reports[0],reports[1]);
   }
 });
+
+// NCAAM conference IDs come from the actual header/profile shape, not team names
+// or caller arguments. The scoped responses retain the existing standings schema.
+function conferenceFixture({same=false,missing=false,invalid=false,failed=false,mismatched=false,missingRow=false}={}){
+  const fixture=createFixture('compact'),calls=[];
+  const groupId=(id)=>id==='1'?'8':same?'8':'2';
+  const groups=id=>id==='2'&&missing?undefined:{id:id==='2'&&invalid?'2&limit=999':groupId(id),isConference:true,parent:{id:'50'}};
+  const fetcher=async input=>{
+    const u=new URL(String(input));calls.push(u);
+    if(u.pathname.endsWith('/standings')){
+      const group=u.searchParams.get('group');
+      if(group){
+        if(failed&&group==='2')return new Response('upstream denied',{status:403});
+        const ids=['1','2'].filter(id=>groupId(id)===group&&!(missingRow&&id==='2'));
+        const rows=ids.map(id=>({team:{id},stats:[{name:'overall',summary:id==='1'?'10-3':'11-2'}]}));
+        return Response.json({id:mismatched&&group==='2'?'99':group,isConference:true,name:'Conference '+group,standings:{entries:rows}});
+      }
+    }
+    const res=await fixture.fetcher(input);
+    if(u.pathname.endsWith('/summary')){
+      const body=await res.json();
+      for(const c of body.header.competitions[0].competitors)c.team={...c.team,groups:groups(c.team.id)};
+      return Response.json(body);
+    }
+    if(/\/teams\/[12]$/.test(u.pathname)){
+      const body=await res.json();body.team={...body.team,groups:groups(body.team.id)};
+      return Response.json(body);
+    }
+    return res;
+  };
+  return {fetcher,calls,groups:()=>calls.filter(u=>u.pathname.endsWith('/standings')).map(u=>u.searchParams.get('group'))};
+}
+
+test('NCAAM uses only the two verified conference feeds, for all three analysis contracts',async t=>{
+  const {default:worker}=await import('../worker/index.ts');
+  const {handleMcp}=await import('../worker/mcp.ts');
+  const {observeRequest}=await import('../worker/diagnostics.ts');
+  const allow={limit:async()=>({success:true})};
+  const env={ASSETS:{fetch:async()=>new Response('asset')},DEEP_DIVE_ACCESS:'free',
+    SPORTS_CLIENT_RATE_LIMIT:allow,SPORTS_SERVICE_RATE_LIMIT:allow,SPORTS_PROVIDER_RATE_LIMIT:allow,SPORTS_HEAVY_RATE_LIMIT:allow};
+  const cases=[
+    ['/api/games/analyze?league=ncaam&game=100','analyze_matchup',{league:'ncaam',eventId:'100'}],
+    ['/api/games/deep-dive?league=ncaam&game=100','deep_dive_matchup',{league:'ncaam',eventId:'100'}],
+    ['/api/teams/deep-dive?league=ncaam&left=1&right=2&sample=20','deep_dive_teams',{league:'ncaam',leftTeamId:'1',rightTeamId:'2',sample:20}]
+  ];
+  t.mock.method(console,'log',()=>{});
+  for(const [path,name,args] of cases){
+    const fixture=conferenceFixture();
+    const mock=t.mock.method(globalThis,'fetch',fixture.fetcher);
+    const rest=await worker.fetch(new Request('https://example.test'+path),env);
+    mock.mock.restore();
+    assert.equal(rest.status,200);
+    const {fetchedAt:restAt,...api}=await rest.json();
+    assert.deepEqual(fixture.groups().sort(),['2','8']);
+    assert.deepEqual(api.teams.map(t=>t.standing),[{rank:null,group:'Conference 8',record:'10-3'},{rank:null,group:'Conference 2',record:'11-2'}]);
+    assert.ok(api.teams.every(t=>!Object.hasOwn(t,'conferenceId')&&!Object.hasOwn(t,'groups')));
+    fixture.calls.length=0;
+    const rpc=new Request('https://example.test/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})});
+    const response=await observeRequest(rpc,req=>handleMcp(req,fixture.fetcher,env,true,'12345'));
+    const body=(await response.json()).result;
+    assert.equal(body.isError,false);
+    const {fetchedAt:mcpAt,...mcp}=JSON.parse(body.content[0].text);
+    assert.deepEqual(mcp,api);
+    assert.deepEqual(fixture.groups().sort(),['2','8']);
+  }
+});
+
+test('NCAAM uses one request for same conference and legacy fallback for absent/invalid affiliation',async()=>{
+  const signal=new AbortController().signal;
+  for(const [options,expected] of [[{same:true},['8']],[{missing:true},[null]],[{invalid:true},[null]]]){
+    const f=conferenceFixture(options);
+    const report=await analyzeMatchup('ncaam','100',signal,null,f.fetcher);
+    assert.equal(report.status,200);
+    assert.deepEqual(f.groups(),expected);
+    assert.ok(report.value.teams.every(t=>t.standing!==null));
+  }
+});
+
+test('scoped NCAAM standings refuses wrong group, absent team or HTTP 403 without broad retry',async()=>{
+  for(const options of [{failed:true},{mismatched:true},{missingRow:true}]){
+    const f=conferenceFixture(options);
+    const report=await analyzeMatchup('ncaam','100',new AbortController().signal,null,f.fetcher);
+    assert.equal(report.status,200);
+    assert.deepEqual(f.groups().sort(),['2','8']);
+    assert.equal(report.value.teams[0].standing.record,'10-3');
+    assert.equal(report.value.teams[1].standing,null);
+  }
+});
