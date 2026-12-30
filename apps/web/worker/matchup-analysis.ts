@@ -28,7 +28,8 @@ export type EspnDeepDiveSport = keyof typeof espnDeepDiveSports;
 import { espnScoreValue, type EspnScore } from '../../sports-mcp-core/espn-score.ts';
 export { espnScoreValue, type EspnScore } from '../../sports-mcp-core/espn-score.ts';
 
-type Team = { id?: string; displayName?: string; name?: string };
+type Team = { id?: string; displayName?: string; name?: string; groups?: {id?:unknown;isConference?:unknown;parent?:{id?:unknown}} };
+type AnalysisTeam = {id:string;name:string;conferenceId?:string};
 type Competitor = { team?: Team; score?: EspnScore; homeAway?: string };
 type Status = { type?: { completed?: boolean } };
 type Competition = { date?: string; status?: Status; competitors?: Competitor[] };
@@ -37,7 +38,7 @@ type Injury = { athlete?: { displayName?: string }; status?: string; date?: stri
 type InjuryGroup = { team?: Team; id?: string; injuries?: Injury[] };
 type Summary = { header?: { season?: { year?: number }; competitions?: Competition[] }; injuries?: InjuryGroup[] };
 type StandingEntry = { team?: Team; stats?: { name?: string; value?: number; displayValue?: string; summary?: string }[] };
-type StandingGroup = { name?: string; standings?: { entries?: StandingEntry[] }; children?: StandingGroup[] };
+type StandingGroup = { id?: string; isConference?: boolean; name?: string; standings?: { entries?: StandingEntry[] }; children?: StandingGroup[] };
 type Poll = { name?: string; ranks?: { current?: number; team?: Team }[] };
 type PastGame = { id: string; date: string; dateMs: number; teams: { id: string; name: string; score: number; homeAway: string | null }[] };
 
@@ -85,6 +86,33 @@ function getStanding(group: StandingGroup | null, teamId: string): { rank: numbe
   return null;
 }
 
+// ESPN NCAAM league-wide standings can exceed the existing 4 MiB cap.
+// Use its own conference identifiers, never infer affiliation from a name,
+// and reject division IDs or malformed metadata. This stays internal.
+function conferenceId(team: Team | undefined): string | undefined {
+  const g=team?.groups;
+  return g?.isConference===true && typeof g.id==='string' && /^[1-9][0-9]{0,11}$/.test(g.id) &&
+    typeof g.parent?.id==='string' && /^[1-9][0-9]{0,11}$/.test(g.parent.id) && g.parent.id!==g.id ? g.id:undefined;
+}
+
+async function loadStandings(league: EspnDeepDiveSport, teams: AnalysisTeam[], signal:AbortSignal,
+  fetcher:typeof fetch|undefined, probe:AnalysisPayloadProbe|undefined) {
+  const endpoint=STANDINGS+espnDeepDiveSports[league]+'/standings';
+  // Retain the old bounded league request if either affiliation is unknown.
+  // A scoped provider failure is not a reason to retry the known oversized
+  // league response, or to substitute another conference's standings.
+  if(league!=='ncaam'||teams.some(t=>!t.conferenceId)){
+    const group=await fetchJson<StandingGroup>(endpoint,signal,fetcher,probe).catch(()=>null);
+    return teams.map(team=>getStanding(group,team.id));
+  }
+  const ids=[...new Set(teams.map(t=>t.conferenceId!))];
+  const groups=new Map(await Promise.all(ids.map(async id=>{
+    const group=await fetchJson<StandingGroup>(endpoint+'?group='+id,signal,fetcher,probe).catch(()=>null);
+    return [id,group?.id===id&&group.isConference===true&&typeof group.name==='string'&&group.name.trim()?group:null] as const;
+  })));
+  return teams.map(team=>getStanding(groups.get(team.conferenceId!)??null,team.id));
+}
+
 // Compact a single provider schedule as soon as it arrives. Never retain every
 // large raw event object until all team/season requests have completed.
 function completedGames(schedule: Game[], before: number): PastGame[] {
@@ -119,7 +147,8 @@ export async function getMatchupAnalysis(league: EspnDeepDiveSport, eventId: str
   const summary = await fetchJson<Summary>(SITE + sport + '/summary?event=' + eventId, signal, options.fetcher, options.probe);
   const competition = Array.isArray(summary.header?.competitions) ? summary.header.competitions[0] : undefined;
   const teams = (Array.isArray(competition?.competitors) ? competition.competitors : []).map(contender => ({
-    id: contender?.team?.id || '', name: contender?.team?.displayName || contender?.team?.name || ''
+    id: contender?.team?.id || '', name: contender?.team?.displayName || contender?.team?.name || '',
+    conferenceId: league==='ncaam'?conferenceId(contender?.team):undefined
   }));
   if (teams.length !== 2 || teams.some(team => !/^\d+$/.test(team.id) || !team.name) || teams[0].id === teams[1].id) {
     throw new EspnResponseError('schema', 'ESPN did not return two teams for this game');
@@ -136,13 +165,13 @@ export async function getTeamComparisonAnalysis(league: EspnDeepDiveSport, leftP
     const profile = await fetchJson<{team?:Team}>(SITE + sport + '/teams/' + path, signal, fetcher, probe);
     const id = String(profile.team?.id ?? ''), name = profile.team?.displayName || profile.team?.name || '';
     if (!/^[0-9]{1,12}$/.test(id) || !name || (/^[0-9]+$/.test(path) && id !== path)) throw new EspnResponseError('schema', 'ESPN team identity unavailable');
-    return {id,name};
+    return {id,name,conferenceId:league==='ncaam'?conferenceId(profile.team):undefined};
   }));
   if (teams[0].id === teams[1].id) throw new Error('Select two different teams');
   return analyzeTeams(league,teams,signal,{deep:true,requestedSample:sample,fetcher,probe});
 }
 
-async function analyzeTeams(league: EspnDeepDiveSport, teams:{id:string;name:string}[], signal:AbortSignal, options:{deep?:boolean;eventId?:string;competition?:Competition;season?:number;summaryInjuries?:InjuryGroup[];requestedSample?:number;fetcher?:typeof fetch;probe?:AnalysisPayloadProbe}) {
+async function analyzeTeams(league: EspnDeepDiveSport, teams:AnalysisTeam[], signal:AbortSignal, options:{deep?:boolean;eventId?:string;competition?:Competition;season?:number;summaryInjuries?:InjuryGroup[];requestedSample?:number;fetcher?:typeof fetch;probe?:AnalysisPayloadProbe}) {
   const sport=espnDeepDiveSports[league], competition=options.competition, eventId=options.eventId;
   const requestedSample=options.requestedSample ?? (options.deep?10:5);
   const sample=options.deep?Math.max(10,requestedSample):5;
@@ -157,8 +186,7 @@ async function analyzeTeams(league: EspnDeepDiveSport, teams:{id:string;name:str
   // selected teams' normalized values survive while schedules are in flight.
   // Fetch failures retain the old null semantics; projection errors propagate.
   const [standingProjection, pollProjection, injuryProjection, histories] = await Promise.all([
-    project(fetchJson<StandingGroup>(STANDINGS + sport + '/standings', signal, options.fetcher, options.probe).catch(() => null),
-      group=>teams.map(team=>getStanding(group,team.id))),
+    project(loadStandings(league,teams,signal,options.fetcher,options.probe),standings=>standings),
     project(college ? fetchJson<{ rankings?: Poll[] }>(SITE + sport + '/rankings', signal, options.fetcher, options.probe).catch(() => null) : Promise.resolve(null),
       poll=>{
         const ranking=poll?.rankings?.find(p=>/AP Top 25|AVCA/i.test(p.name??'')&&p.ranks?.length)??poll?.rankings?.find(p=>p.ranks?.length);
@@ -222,7 +250,7 @@ async function analyzeTeams(league: EspnDeepDiveSport, teams:{id:string;name:str
           result: subject.score > opponent.score ? 'W' : subject.score < opponent.score ? 'L' : 'T',
           ...(options.deep ? {venue:subject.homeAway} : {}) };
       });
-    return { ...team, poll: polls[index],
+    return { id:team.id, name:team.name, poll: polls[index],
       standing:standings[index], recent, historyPartial: histories[index].partial, injuries:injuriesByTeam[index],
       ...(options.deep ? {venue: (competition?.competitors ?? []).find(c=>c.team?.id===team.id)?.homeAway ?? null} : {}) };
   });
