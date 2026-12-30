@@ -70,3 +70,30 @@ if (process.env.GITHUB_EVENT_NAME !== 'schedule') {
     }else console.log('PASS UFC automatic history '+JSON.stringify(evidence));
   }
 }
+
+// #117: exercise the shared NCAAM conference standings route against ESPN on
+// PR/manual/push checks only; never add a scheduled or production Worker probe.
+// This historical event identifies two different conferences in ESPN's header.
+if(process.env.GITHUB_EVENT_NAME!=='schedule'){
+  const {getMatchupAnalysis}=await import('../apps/web/worker/matchup-analysis.ts');
+  const reads=[];
+  const probe=url=>{
+    const u=new URL(url);
+    if(!u.pathname.endsWith('/standings'))return undefined;
+    const group=u.searchParams.get('group');
+    return sample=>{if(sample.stage==='parse_end')reads.push({group,bytes:sample.payloadBytes,http:sample.httpStatus});};
+  };
+  try{
+    const report=await getMatchupAnalysis('ncaam','401909692',AbortSignal.timeout(20000),{probe});
+    const selected=report.teams.map(t=>({id:t.id,standing:t.standing}));
+    if(selected.map(t=>t.id).sort().join(',')!=='150,2641'||selected.some(t=>!t.standing?.record)||
+       reads.length!==2||reads.some(r=>!r.group||r.http!==200||!Number.isSafeInteger(r.bytes)||r.bytes<=0)||
+       new Set(reads.map(r=>r.group)).size!==2||reads.reduce((n,r)=>n+r.bytes,0)>=4*1024*1024){
+      throw new Error('Scoped standings unavailable or unexpectedly broad');
+    }
+    console.log('PASS NCAAM scoped standings '+JSON.stringify({fetchedAt:report.fetchedAt,reads,selected}));
+  }catch(err){
+    console.error('FAIL NCAAM scoped standings: '+(err instanceof Error?err.message:'provider unavailable'));
+    process.exitCode=1;
+  }
+}
