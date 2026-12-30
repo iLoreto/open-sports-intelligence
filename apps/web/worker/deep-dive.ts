@@ -1,6 +1,6 @@
 import { assessMatchup } from './deep-dive-forecast.ts';
 import { getMatchupAnalysis, getTeamComparisonAnalysis, analysisFailure, espnDeepDiveSports, type EspnDeepDiveSport } from './matchup-analysis.ts';
-import { recordProvider, traceId } from './diagnostics.ts';
+import { recordProvider, traceId, createAnalysisPayloadProbe, type AnalysisPayloadProbe } from './diagnostics.ts';
 type FormGame={scored:number;allowed:number;result:string;venue?:string|null};
 type EntitlementService={fetch(request:Request):Promise<Response>};
 function summarize(games:FormGame[]){
@@ -8,12 +8,12 @@ function summarize(games:FormGame[]){
  return {sample:n,wins:games.filter(g=>g.result==='W').length,draws:games.filter(g=>g.result==='T').length,losses:games.filter(g=>g.result==='L').length,
   averageScored:n?games.reduce((s,g)=>s+g.scored,0)/n:null,averageAllowed:n?games.reduce((s,g)=>s+g.allowed,0)/n:null};
 }
-export async function getDeepDive(league:EspnDeepDiveSport,eventId:string,signal:AbortSignal,fetcher:typeof fetch=fetch){
- const base=await getMatchupAnalysis(league,eventId,signal,{deep:true,fetcher});
+export async function getDeepDive(league:EspnDeepDiveSport,eventId:string,signal:AbortSignal,fetcher:typeof fetch=fetch,probe?:AnalysisPayloadProbe){
+ const base=await getMatchupAnalysis(league,eventId,signal,{deep:true,fetcher,probe});
  return buildReport(league,base,eventId,10);
 }
-export async function getTeamDeepDive(league:EspnDeepDiveSport,left:string,right:string,sample:number,signal:AbortSignal,fetcher:typeof fetch=fetch){
- const base=await getTeamComparisonAnalysis(league,left,right,sample,signal,fetcher);
+export async function getTeamDeepDive(league:EspnDeepDiveSport,left:string,right:string,sample:number,signal:AbortSignal,fetcher:typeof fetch=fetch,probe?:AnalysisPayloadProbe){
+ const base=await getTeamComparisonAnalysis(league,left,right,sample,signal,fetcher,probe);
  if(base.teams.some(t=>!t.recent.length))throw Error('No verified completed games for one or both teams');
  return buildReport(league,base,null,sample);
 }
@@ -44,7 +44,7 @@ async function buildReport(league:EspnDeepDiveSport,base:Awaited<ReturnType<type
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(stable)));
  return {...report,reportFingerprint:Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join(''),modelVersion:assessment.version};
 }
-export async function handleDeepDive(request:Request,entitlements?:EntitlementService,accessMode?:string,nbaTeamPaths:readonly string[]=[]):Promise<Response>{
+export async function handleDeepDive(request:Request,entitlements?:EntitlementService,accessMode?:string,nbaTeamPaths:readonly string[]=[],payloadDiagnostics?:string):Promise<Response>{
  const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
  if(request.method!=='GET')return json({error:'Method not allowed'},405);
  const url=new URL(request.url),league=url.searchParams.get('league')||'',game=url.searchParams.get('game')||'';
@@ -70,7 +70,8 @@ export async function handleDeepDive(request:Request,entitlements?:EntitlementSe
  }
  const started=Date.now(),idForDiagnostics=traceId(request);
  try{
-  const report=compare?await getTeamDeepDive(league as EspnDeepDiveSport,a!,b!,sample,request.signal):await getDeepDive(league as EspnDeepDiveSport,game,request.signal);
+  const probe=createAnalysisPayloadProbe(payloadDiagnostics,idForDiagnostics);
+  const report=compare?await getTeamDeepDive(league as EspnDeepDiveSport,a!,b!,sample,request.signal,fetch,probe):await getDeepDive(league as EspnDeepDiveSport,game,request.signal,fetch,probe);
   recordProvider(idForDiagnostics,'espn','deep_dive','ok',started,{snapshotAt:report.fetchedAt,modelVersion:report.assessment.version,partial:report.coverage==='partial',httpStatus:200});
   return json(report);
  }catch(error){
