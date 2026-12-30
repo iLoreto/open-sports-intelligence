@@ -1,3 +1,4 @@
+import type { EspnPayloadObserver } from '../../sports-mcp-core/espn-service.ts';
 // First-party request telemetry: never log URLs, headers, bodies, IDs from
 // callers, GitHub identities, provider payloads, or exception messages.
 export const REQUEST_ID_HEADER = 'X-Sports-Request-Id';
@@ -115,4 +116,24 @@ export function recordProvider(id:string|null, provider:Provider, operation:'mar
 export function recordRateLimit(id:string|null,provider:Provider,scope:'client'|'provider'|'heavy'|'service',
   outcome:'throttled'|'unavailable'):void {
   emit(id,'rate_limit',{provider,scope,outcome,retryAfterSeconds:60});
+}
+
+// Off by default; only an operator-set environment binding can enable this
+// request-local probe. Route labels are constants, never raw paths or IDs.
+export type AnalysisPayloadProbe = (url: string) => EspnPayloadObserver | undefined;
+export function createAnalysisPayloadProbe(flag:string|undefined,id:string|null): AnalysisPayloadProbe|undefined {
+  if(flag!=='enabled'||!id||!uuid.test(id))return undefined;
+  let readIndex=0;
+  return url => {
+    const u=new URL(url);
+    if(u.protocol!=='https:'||u.hostname!=='site.api.espn.com'||u.port||u.username||u.password)return undefined;
+    const route=/^\/apis\/(?:site\/)?v2\/sports\/[a-z]+\/[a-z0-9.-]+\/(summary|standings|injuries|rankings|teams\/(?:[0-9]{1,12}|[a-z]{2,4})(?:\/schedule)?)$/.exec(u.pathname)?.[1];
+    if(!route)return undefined;
+    const operation=route.startsWith('teams/')?(route.endsWith('/schedule')?'schedule':'team_profile'):route;
+    const index=++readIndex;
+    return ({stage,payloadBytes,limitBytes,httpStatus}) => {
+      emit(id,'analysis_payload',{provider:'espn',operation,readIndex:index,stage,
+        payloadBytes:boundedNumber(payloadBytes),limitBytes:boundedNumber(limitBytes),httpStatus:boundedNumber(httpStatus)});
+    };
+  };
 }

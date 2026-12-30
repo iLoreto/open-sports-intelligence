@@ -16,7 +16,7 @@ export function validDate(value: unknown): value is string {
 }
 function numericId(value: unknown): value is string { return typeof value === 'string' && /^\d{1,12}$/.test(value); }
 class PayloadLimitError extends Error {}
-export async function readLimited(stream: ReadableStream<Uint8Array> | null, max: number, limitMessage = 'Payload exceeds size limit'): Promise<string> {
+export async function readLimited(stream: ReadableStream<Uint8Array> | null, max: number, limitMessage = 'Payload exceeds size limit', onBytes?: (size: number) => void): Promise<string> {
   if (!stream) return '';
   const reader = stream.getReader();
   let bytes = new Uint8Array(0);
@@ -40,6 +40,7 @@ export async function readLimited(stream: ReadableStream<Uint8Array> | null, max
     // Decode once, after the decoded-byte ceiling has been enforced. Large
     // ESPN schedules/injury feeds otherwise pay streaming decode and string
     // concatenation costs for every chunk, including data later discarded.
+    if (onBytes) { try { onBytes(size); } catch {} }
     return size ? new TextDecoder().decode(bytes.subarray(0,size)) : '';
   } finally { reader.releaseLock(); }
 }
@@ -71,9 +72,14 @@ export function espnErrorFields(error: EspnResponseError) {
   return { errorCode: error.kind, ...(error.status === undefined ? {} : { httpStatus: error.status }) };
 }
 
+// Internal diagnostic only: actual bytes read from the response stream, not
+// Content-Length (which may describe a compressed transfer). No payload data.
+export type EspnPayloadStage = 'body_ready' | 'parse_start' | 'parse_end' | 'parse_error' | 'http_error' | 'oversize' | 'missing_body';
+export type EspnPayloadObserver = (sample: {stage:EspnPayloadStage; payloadBytes:number|null; limitBytes:number; httpStatus:number}) => void;
+
 // Preserve per-caller limits except exact measured injury routes (#118).
 // Profiles are selected by internal adapters, never by caller tool arguments.
-export async function fetchEspnJson(url: string, fetcher: typeof fetch, profile: 'gateway' | 'dedicated' | 'web-analysis', requestSignal?: AbortSignal): Promise<Record<string, unknown>> {
+export async function fetchEspnJson(url: string, fetcher: typeof fetch, profile: 'gateway' | 'dedicated' | 'web-analysis', requestSignal?: AbortSignal, observer?: EspnPayloadObserver): Promise<Record<string, unknown>> {
   const u = new URL(url);
   if (u.protocol !== 'https:' || !allowedHosts.has(u.hostname) || u.port || u.username || u.password)
     throw new Error('Provider not allowed');
@@ -105,20 +111,41 @@ export async function fetchEspnJson(url: string, fetcher: typeof fetch, profile:
     });
   } catch (error) { throw transferError(error); }
   requestSignal?.throwIfAborted();
-  if (!response.ok) throw new EspnResponseError('http', 'ESPN HTTP ' + response.status, response.status);
-  if (!response.body) throw new EspnResponseError('missing_body', 'Missing response body');
+  let payloadBytes: number|null = null;
+  // Observation is restricted to the web-analysis profile and cannot change
+  // the existing stream, parser, error mapping or provider authorization.
+  const notify = web && observer ? (stage: EspnPayloadStage) => {
+    try { observer({stage,payloadBytes,limitBytes:maxBytes,httpStatus:response.status}); } catch {}
+  } : undefined;
+  if (!response.ok) {
+    notify?.('http_error');
+    throw new EspnResponseError('http', 'ESPN HTTP ' + response.status, response.status);
+  }
+  if (!response.body) {
+    notify?.('missing_body');
+    throw new EspnResponseError('missing_body', 'Missing response body');
+  }
   let raw: string;
   try {
     raw = await readLimited(response.body, maxBytes,
-      dedicated ? 'Payload exceeds limit' : 'Payload exceeds size limit');
+      dedicated ? 'Payload exceeds limit' : 'Payload exceeds size limit',
+      notify ? size => { payloadBytes=size; notify('body_ready'); } : undefined);
   } catch (error) {
-    if (error instanceof PayloadLimitError) throw new EspnResponseError('oversize', error.message);
+    if (error instanceof PayloadLimitError) {
+      notify?.('oversize');
+      throw new EspnResponseError('oversize', error.message);
+    }
     throw transferError(error);
   }
   requestSignal?.throwIfAborted();
   let data: unknown;
+  notify?.('parse_start');
   try { data = JSON.parse(raw); }
-  catch { throw new EspnResponseError('invalid_json', 'ESPN returned invalid JSON'); }
+  catch {
+    notify?.('parse_error');
+    throw new EspnResponseError('invalid_json', 'ESPN returned invalid JSON');
+  }
+  notify?.('parse_end');
   if (!isObject(data) || data.error || data.errors) throw new EspnResponseError('schema', 'Unexpected ESPN payload');
   return data;
 }

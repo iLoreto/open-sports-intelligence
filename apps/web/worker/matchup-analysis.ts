@@ -1,5 +1,6 @@
 import { EspnResponseError, espnErrorFields, fetchEspnJson } from '../../sports-mcp-core/espn-service.ts';
 
+import type { AnalysisPayloadProbe } from './diagnostics.ts';
 import { providerSnapshotId } from './provider-snapshot.ts';
 
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/';
@@ -40,8 +41,8 @@ type StandingGroup = { name?: string; standings?: { entries?: StandingEntry[] };
 type Poll = { name?: string; ranks?: { current?: number; team?: Team }[] };
 type PastGame = { id: string; date: string; dateMs: number; teams: { id: string; name: string; score: number; homeAway: string | null }[] };
 
-async function fetchJson<T>(url: string, signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<T> {
-  return await fetchEspnJson(url, fetcher, 'web-analysis', signal) as unknown as T;
+async function fetchJson<T>(url: string, signal: AbortSignal, fetcher: typeof fetch = fetch, probe?: AnalysisPayloadProbe): Promise<T> {
+  return await fetchEspnJson(url, fetcher, 'web-analysis', signal, probe?.(url)) as unknown as T;
 }
 // Project while the provider object is in scope, but defer a malformed-data
 // error until the original request-wide abort check has run.
@@ -113,9 +114,9 @@ function mergeCompletedGames(histories: {games:PastGame[]}[]): PastGame[] {
   return [...result.values()].sort((a,b)=>b.dateMs-a.dateMs);
 }
 
-export async function getMatchupAnalysis(league: EspnDeepDiveSport, eventId: string, signal: AbortSignal, options: {deep?:boolean;fetcher?:typeof fetch} = {}) {
+export async function getMatchupAnalysis(league: EspnDeepDiveSport, eventId: string, signal: AbortSignal, options: {deep?:boolean;fetcher?:typeof fetch;probe?:AnalysisPayloadProbe} = {}) {
   const sport = espnDeepDiveSports[league];
-  const summary = await fetchJson<Summary>(SITE + sport + '/summary?event=' + eventId, signal, options.fetcher);
+  const summary = await fetchJson<Summary>(SITE + sport + '/summary?event=' + eventId, signal, options.fetcher, options.probe);
   const competition = Array.isArray(summary.header?.competitions) ? summary.header.competitions[0] : undefined;
   const teams = (Array.isArray(competition?.competitors) ? competition.competitors : []).map(contender => ({
     id: contender?.team?.id || '', name: contender?.team?.displayName || contender?.team?.name || ''
@@ -127,21 +128,21 @@ export async function getMatchupAnalysis(league: EspnDeepDiveSport, eventId: str
   return analyzeTeams(league, teams, signal, { ...options, eventId, competition, season: summary.header?.season?.year, summaryInjuries: summary.injuries });
 }
 
-export async function getTeamComparisonAnalysis(league: EspnDeepDiveSport, leftPath: string, rightPath: string, sample: number, signal: AbortSignal, fetcher: typeof fetch = fetch) {
+export async function getTeamComparisonAnalysis(league: EspnDeepDiveSport, leftPath: string, rightPath: string, sample: number, signal: AbortSignal, fetcher: typeof fetch = fetch, probe?:AnalysisPayloadProbe) {
   const sport = espnDeepDiveSports[league];
   // Resolve app NBA abbreviations or ESPN numeric IDs against the provider, never equate local NBA IDs with ESPN IDs.
   const teams = await Promise.all([leftPath,rightPath].map(async path => {
     if (!/^(?:[0-9]{1,12}|[a-z]{2,4})$/.test(path)) throw new Error('Invalid team identifier');
-    const profile = await fetchJson<{team?:Team}>(SITE + sport + '/teams/' + path, signal, fetcher);
+    const profile = await fetchJson<{team?:Team}>(SITE + sport + '/teams/' + path, signal, fetcher, probe);
     const id = String(profile.team?.id ?? ''), name = profile.team?.displayName || profile.team?.name || '';
     if (!/^[0-9]{1,12}$/.test(id) || !name || (/^[0-9]+$/.test(path) && id !== path)) throw new EspnResponseError('schema', 'ESPN team identity unavailable');
     return {id,name};
   }));
   if (teams[0].id === teams[1].id) throw new Error('Select two different teams');
-  return analyzeTeams(league,teams,signal,{deep:true,requestedSample:sample,fetcher});
+  return analyzeTeams(league,teams,signal,{deep:true,requestedSample:sample,fetcher,probe});
 }
 
-async function analyzeTeams(league: EspnDeepDiveSport, teams:{id:string;name:string}[], signal:AbortSignal, options:{deep?:boolean;eventId?:string;competition?:Competition;season?:number;summaryInjuries?:InjuryGroup[];requestedSample?:number;fetcher?:typeof fetch}) {
+async function analyzeTeams(league: EspnDeepDiveSport, teams:{id:string;name:string}[], signal:AbortSignal, options:{deep?:boolean;eventId?:string;competition?:Competition;season?:number;summaryInjuries?:InjuryGroup[];requestedSample?:number;fetcher?:typeof fetch;probe?:AnalysisPayloadProbe}) {
   const sport=espnDeepDiveSports[league], competition=options.competition, eventId=options.eventId;
   const requestedSample=options.requestedSample ?? (options.deep?10:5);
   const sample=options.deep?Math.max(10,requestedSample):5;
@@ -156,15 +157,15 @@ async function analyzeTeams(league: EspnDeepDiveSport, teams:{id:string;name:str
   // selected teams' normalized values survive while schedules are in flight.
   // Fetch failures retain the old null semantics; projection errors propagate.
   const [standingProjection, pollProjection, injuryProjection, histories] = await Promise.all([
-    project(fetchJson<StandingGroup>(STANDINGS + sport + '/standings', signal, options.fetcher).catch(() => null),
+    project(fetchJson<StandingGroup>(STANDINGS + sport + '/standings', signal, options.fetcher, options.probe).catch(() => null),
       group=>teams.map(team=>getStanding(group,team.id))),
-    project(college ? fetchJson<{ rankings?: Poll[] }>(SITE + sport + '/rankings', signal, options.fetcher).catch(() => null) : Promise.resolve(null),
+    project(college ? fetchJson<{ rankings?: Poll[] }>(SITE + sport + '/rankings', signal, options.fetcher, options.probe).catch(() => null) : Promise.resolve(null),
       poll=>{
         const ranking=poll?.rankings?.find(p=>/AP Top 25|AVCA/i.test(p.name??'')&&p.ranks?.length)??poll?.rankings?.find(p=>p.ranks?.length);
         return teams.map(team=>ranking?{name:ranking.name||'ESPN poll',rank:ranking.ranks?.find(row=>row.team?.id===team.id)?.current??null}:null);
       }),
     project(Array.isArray(options.summaryInjuries) ? Promise.resolve({ injuries: options.summaryInjuries }) :
-      fetchJson<{ injuries?: InjuryGroup[] }>(SITE + sport + '/injuries?limit=1000', signal, options.fetcher).catch(() => null),
+      fetchJson<{ injuries?: InjuryGroup[] }>(SITE + sport + '/injuries?limit=1000', signal, options.fetcher, options.probe).catch(() => null),
       feed=>teams.map(team=>{
         const group=feed?.injuries?.find(row=>(row.team?.id??row.id)===team.id);
         return Array.isArray(group?.injuries)?group.injuries
@@ -175,7 +176,7 @@ async function analyzeTeams(league: EspnDeepDiveSport, teams:{id:string;name:str
     Promise.all(teams.map(async team => {
       const results = await Promise.allSettled(seasons.map(async (year):Promise<{games:PastGame[]}|{normalizationError:unknown}> => {
         const payload = await fetchJson<{ events?: Game[] }>(SITE + sport + '/teams/' + team.id + '/schedule' +
-          (year ? '?season=' + year : ''), signal, options.fetcher);
+          (year ? '?season=' + year : ''), signal, options.fetcher, options.probe);
         if (!Array.isArray(payload.events)) throw new EspnResponseError('schema', 'ESPN schedule unavailable');
         // Provider fetch/schema failures remain partial-history evidence;
         // malformed event normalization must still fail the analysis rather
